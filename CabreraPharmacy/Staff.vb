@@ -350,13 +350,187 @@ Public Class Staff
         SidebarBranding.Apply(sidebar, logoBox, PharName, logoutstaff_button)
     End Sub
 
+    Private Function BuildStaffRoundPath(rect As RectangleF, radius As Single) As Drawing2D.GraphicsPath
+        Dim p As New Drawing2D.GraphicsPath()
+        Dim d As Single = Math.Max(1.0F, radius * 2.0F)
+        d = Math.Min(d, Math.Min(rect.Width, rect.Height))
+        If radius <= 0.0F OrElse rect.Width <= 0.0F OrElse rect.Height <= 0.0F Then
+            p.AddRectangle(rect)
+            p.CloseFigure()
+            Return p
+        End If
+        p.AddArc(rect.Left, rect.Top, d, d, 180.0F, 90.0F)
+        p.AddArc(rect.Right - d, rect.Top, d, d, 270.0F, 90.0F)
+        p.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0.0F, 90.0F)
+        p.AddArc(rect.Left, rect.Bottom - d, d, d, 90.0F, 90.0F)
+        p.CloseFigure()
+        Return p
+    End Function
+
+    Private Sub SyncStaffButtonRegion(btn As Button, cornerRadius As Single)
+        If btn Is Nothing OrElse btn.Width <= 1 OrElse btn.Height <= 1 Then Return
+        Dim clipRect As New RectangleF(0.0F, 0.0F, CSng(btn.Width), CSng(btn.Height))
+        Using path As Drawing2D.GraphicsPath = BuildStaffRoundPath(clipRect, cornerRadius + 1.0F)
+            Dim oldRegion = btn.Region
+            btn.Region = New Region(path)
+            If oldRegion IsNot Nothing Then oldRegion.Dispose()
+        End Using
+    End Sub
+
+    Private Sub AttachSmoothStaffButtonStyle(btn As Button, cornerRadius As Single)
+        If btn Is Nothing Then Return
+
+        btn.FlatStyle = FlatStyle.Flat
+        btn.UseVisualStyleBackColor = False
+        btn.Cursor = Cursors.Hand
+        btn.FlatAppearance.BorderSize = 0
+        btn.FlatAppearance.MouseOverBackColor = Color.Transparent
+        btn.FlatAppearance.MouseDownBackColor = Color.Transparent
+
+        Try
+            Dim btnProp = GetType(Control).GetProperty("DoubleBuffered", Reflection.BindingFlags.Instance Or Reflection.BindingFlags.NonPublic)
+            If btnProp IsNot Nothing Then btnProp.SetValue(btn, True, Nothing)
+        Catch
+        End Try
+
+        SyncStaffButtonRegion(btn, cornerRadius)
+
+        Dim tagKey As String = "SmoothStaffRoundedButton:" & cornerRadius.ToString(Globalization.CultureInfo.InvariantCulture)
+        If btn.AccessibleDescription <> tagKey Then
+            btn.AccessibleDescription = tagKey
+
+            Dim isHovered As Boolean = False
+            Dim isPressed As Boolean = False
+
+            AddHandler btn.HandleCreated,
+            Sub(sender, e)
+                SyncStaffButtonRegion(btn, cornerRadius)
+                btn.Invalidate()
+            End Sub
+
+            AddHandler btn.Resize,
+            Sub(sender, e)
+                SyncStaffButtonRegion(btn, cornerRadius)
+                btn.Invalidate()
+            End Sub
+
+            AddHandler btn.MouseEnter,
+            Sub(sender, e)
+                isHovered = True
+                btn.Invalidate()
+            End Sub
+
+            AddHandler btn.MouseLeave,
+            Sub(sender, e)
+                isHovered = False
+                isPressed = False
+                btn.Invalidate()
+            End Sub
+
+            AddHandler btn.MouseDown,
+            Sub(sender, e)
+                If e.Button = MouseButtons.Left Then
+                    isPressed = True
+                    btn.Invalidate()
+                End If
+            End Sub
+
+            AddHandler btn.MouseUp,
+            Sub(sender, e)
+                isPressed = False
+                btn.Invalidate()
+            End Sub
+
+            AddHandler btn.Paint,
+            Sub(sender, e)
+                If btn.ClientSize.Width <= 2 OrElse btn.ClientSize.Height <= 2 Then Return
+
+                Dim g As Graphics = e.Graphics
+                g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+                g.PixelOffsetMode = Drawing2D.PixelOffsetMode.HighQuality
+                g.CompositingQuality = Drawing2D.CompositingQuality.HighQuality
+                g.InterpolationMode = Drawing2D.InterpolationMode.HighQualityBicubic
+
+                Dim parentBg As Color = Color.White
+                If btn.Parent IsNot Nothing AndAlso btn.Parent.BackColor <> Color.Transparent Then
+                    parentBg = btn.Parent.BackColor
+                End If
+                g.Clear(parentBg)
+
+                Dim staffDarkGreen As Color = Color.FromArgb(20, 100, 60)
+                Dim staffHoverGreen As Color = Color.FromArgb(24, 132, 82)
+                Dim staffPressGreen As Color = Color.FromArgb(16, 88, 54)
+
+                Dim baseFill As Color = If(btn.BackColor <> Color.Transparent, btn.BackColor, Color.FromArgb(235, 246, 240))
+                Dim isDarkFill As Boolean = (baseFill = staffDarkGreen) OrElse (baseFill = staffHoverGreen) OrElse (btn.ForeColor = Color.White)
+
+                Dim fillColor As Color
+                Dim rimColor As Color
+                Dim textColor As Color
+
+                If isDarkFill Then
+                    If isPressed Then
+                        fillColor = staffPressGreen
+                    ElseIf isHovered Then
+                        fillColor = staffHoverGreen
+                    Else
+                        fillColor = baseFill
+                    End If
+                    rimColor = Color.FromArgb(54, 140, 96)
+                    textColor = Color.White
+                ElseIf baseFill = Color.White Then
+                    fillColor = If(isPressed OrElse isHovered, Color.FromArgb(245, 248, 246), Color.White)
+                    rimColor = Color.FromArgb(215, 224, 219)
+                    textColor = If(btn.ForeColor <> Color.Transparent, btn.ForeColor, Color.FromArgb(55, 65, 60))
+                Else
+                    If isPressed Then
+                        fillColor = Color.FromArgb(210, 232, 218)
+                    ElseIf isHovered Then
+                        fillColor = Color.FromArgb(222, 240, 230)
+                    Else
+                        fillColor = baseFill
+                    End If
+                    rimColor = Color.FromArgb(216, 232, 223)
+                    textColor = If(btn.ForeColor <> Color.Transparent, btn.ForeColor, staffDarkGreen)
+                End If
+
+                Dim drawRect As New RectangleF(1.5F, 1.5F, btn.ClientSize.Width - 3.0F, btn.ClientSize.Height - 3.0F)
+                Dim safeRadius As Single = Math.Min(cornerRadius, Math.Min(drawRect.Width, drawRect.Height) / 2.0F)
+
+                Using fillPath As Drawing2D.GraphicsPath = BuildStaffRoundPath(drawRect, safeRadius),
+                      brush As New SolidBrush(fillColor),
+                      rimPen As New Pen(rimColor, 1.25F)
+                    rimPen.LineJoin = Drawing2D.LineJoin.Round
+                    rimPen.StartCap = Drawing2D.LineCap.Round
+                    rimPen.EndCap = Drawing2D.LineCap.Round
+                    g.FillPath(brush, fillPath)
+                    g.DrawPath(rimPen, fillPath)
+                End Using
+
+                TextRenderer.DrawText(
+                    g,
+                    btn.Text,
+                    btn.Font,
+                    Rectangle.Round(drawRect),
+                    textColor,
+                    TextFormatFlags.HorizontalCenter Or TextFormatFlags.VerticalCenter Or TextFormatFlags.SingleLine Or TextFormatFlags.EndEllipsis
+                )
+            End Sub
+        End If
+
+        btn.Invalidate()
+    End Sub
+
     Private Sub ApplyStaffSurfaceTheme()
+        Dim staffDarkGreen As Color = Color.FromArgb(20, 100, 60)
+
         transactionLeftPanel.BackColor = Color.FromArgb(245, 245, 245)
         transactionLeftLayout.BackColor = Color.FromArgb(245, 245, 245)
+
         For Each card As Panel In {transactionFiltersPanel, resultsPanel,
-                                   quantityPanel, transactionDetailsPanel, cartCard,
-                                   orderReviewCard, paymentCard, restockCard,
-                                   wholesaleDetailsPanel, prescriptionPanel}
+                               quantityPanel, transactionDetailsPanel, cartCard,
+                               orderReviewCard, paymentCard, restockCard,
+                               wholesaleDetailsPanel, prescriptionPanel}
             If card Is Nothing Then Continue For
             card.BackColor = Color.White
             card.BorderStyle = BorderStyle.None
@@ -366,31 +540,53 @@ Public Class Staff
             AddHandler currentCard.Resize, Sub(sender, e) ApplyStaffRoundedCorners(currentCard, currentRadius)
             ApplyStaffRoundedCorners(currentCard, currentRadius)
         Next
+
         For Each button As Button In {addToCartButton, customerSearchButton, checkoutButton,
-                                      backToPosButton, cancelButton, confirmButton, searchButton}
+                                  backToPosButton, cancelButton, confirmButton, searchButton}
             If button Is Nothing Then Continue For
             button.FlatStyle = FlatStyle.Flat
             button.UseVisualStyleBackColor = False
             button.Cursor = Cursors.Hand
-            button.FlatAppearance.BorderSize = If(button.BackColor = darkGreen, 0, 1)
+            button.FlatAppearance.BorderSize = If(button.BackColor = staffDarkGreen, 0, 1)
             button.FlatAppearance.BorderColor = Color.FromArgb(215, 224, 219)
-            AddHandler button.Resize, Sub(sender, e) ApplyStaffRoundedCorners(DirectCast(sender, Control), 8)
-            ApplyStaffRoundedCorners(button, 8)
+            AttachSmoothStaffButtonStyle(button, 8.0F)
         Next
-        backToPosButton.BackColor = Color.FromArgb(235, 246, 240)
-        backToPosButton.ForeColor = darkGreen
-        backToPosButton.FlatAppearance.BorderSize = 0
-        backToPosButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(222, 240, 230)
-        backToPosButton.FlatAppearance.MouseDownBackColor = Color.FromArgb(210, 232, 218)
-        confirmButton.FlatAppearance.BorderSize = 0
-        confirmButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(24, 132, 82)
-        confirmButton.FlatAppearance.MouseDownBackColor = Color.FromArgb(16, 88, 54)
+
+        If backToPosButton IsNot Nothing Then
+            backToPosButton.BackColor = Color.FromArgb(235, 246, 240)
+            backToPosButton.ForeColor = staffDarkGreen
+            backToPosButton.FlatAppearance.BorderSize = 0
+            backToPosButton.FlatAppearance.MouseOverBackColor = Color.Transparent
+            backToPosButton.FlatAppearance.MouseDownBackColor = Color.Transparent
+            backToPosButton.Invalidate()
+        End If
+
+        If confirmButton IsNot Nothing Then
+            confirmButton.FlatAppearance.BorderSize = 0
+            confirmButton.FlatAppearance.MouseOverBackColor = Color.Transparent
+            confirmButton.FlatAppearance.MouseDownBackColor = Color.Transparent
+            confirmButton.Invalidate()
+        End If
+
+        For Each filterBtn As Button In {retailModeButton, wholesaleModeButton,
+                                     allParentFilterButton, medicineFilterButton,
+                                     supplementsFilterButton, medicalSupplyFilterButton}
+            AttachSmoothStaffButtonStyle(filterBtn, 8.5F)
+        Next
+
         StyleStaffFilterButton(retailModeButton, Not isWholesale)
         StyleStaffFilterButton(wholesaleModeButton, isWholesale)
         StyleStaffFilterButton(allParentFilterButton, selectedParentCategory = "All")
         StyleStaffFilterButton(medicineFilterButton, selectedParentCategory = "Medicine")
         StyleStaffFilterButton(supplementsFilterButton, selectedParentCategory = "Supplements")
         StyleStaffFilterButton(medicalSupplyFilterButton, selectedParentCategory = "Medical Supply")
+
+        For Each filterBtn As Button In {retailModeButton, wholesaleModeButton,
+                                     allParentFilterButton, medicineFilterButton,
+                                     supplementsFilterButton, medicalSupplyFilterButton}
+            If filterBtn IsNot Nothing Then filterBtn.Invalidate()
+        Next
+
         UpdateRestockFilterButtons()
         PositionLogoutButton()
     End Sub
@@ -619,26 +815,179 @@ Public Class Staff
         topCard.Controls.Add(New Label With {.Text = "Record incoming supplier batches and manage product shelf placements.", .AutoSize = True, .Font = New Font("Segoe UI", 8.5F), .ForeColor = Color.Gray, .Location = New Point(19, 36)})
 
         restockAllFilterBtn = New Button With {
-            .Text = "All Products",
-            .Size = New Size(112, 32),
-            .Location = New Point(18, 58),
-            .FlatStyle = FlatStyle.Flat,
-            .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold),
-            .Cursor = Cursors.Hand,
-            .UseVisualStyleBackColor = False
-        }
-        restockAllFilterBtn.FlatAppearance.BorderColor = darkGreen
+    .Text = "All Products",
+    .Size = New Size(112, 32),
+    .Location = New Point(18, 58),
+    .FlatStyle = FlatStyle.Flat,
+    .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold),
+    .Cursor = Cursors.Hand,
+    .UseVisualStyleBackColor = False
+}
+        restockAllFilterBtn.FlatAppearance.BorderSize = 0
+        restockAllFilterBtn.FlatAppearance.MouseOverBackColor = Color.Transparent
+        restockAllFilterBtn.FlatAppearance.MouseDownBackColor = Color.Transparent
 
         restockLowFilterBtn = New Button With {
-            .Text = "Low Stock Only",
-            .Size = New Size(124, 32),
-            .Location = New Point(136, 58),
-            .FlatStyle = FlatStyle.Flat,
-            .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold),
-            .Cursor = Cursors.Hand,
-            .UseVisualStyleBackColor = False
-        }
-        restockLowFilterBtn.FlatAppearance.BorderColor = darkGreen
+    .Text = "Low Stock Only",
+    .Size = New Size(124, 32),
+    .Location = New Point(136, 58),
+    .FlatStyle = FlatStyle.Flat,
+    .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold),
+    .Cursor = Cursors.Hand,
+    .UseVisualStyleBackColor = False
+}
+        restockLowFilterBtn.FlatAppearance.BorderSize = 0
+        restockLowFilterBtn.FlatAppearance.MouseOverBackColor = Color.Transparent
+        restockLowFilterBtn.FlatAppearance.MouseDownBackColor = Color.Transparent
+
+        Dim buildTopCardFilterPath As Func(Of RectangleF, Single, Drawing2D.GraphicsPath) =
+    Function(rect As RectangleF, radius As Single) As Drawing2D.GraphicsPath
+        Dim p As New Drawing2D.GraphicsPath()
+        Dim d As Single = Math.Max(1.0F, radius * 2.0F)
+        d = Math.Min(d, Math.Min(rect.Width, rect.Height))
+        If radius <= 0.0F OrElse rect.Width <= 0.0F OrElse rect.Height <= 0.0F Then
+            p.AddRectangle(rect)
+            p.CloseFigure()
+            Return p
+        End If
+        p.AddArc(rect.Left, rect.Top, d, d, 180.0F, 90.0F)
+        p.AddArc(rect.Right - d, rect.Top, d, d, 270.0F, 90.0F)
+        p.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0.0F, 90.0F)
+        p.AddArc(rect.Left, rect.Bottom - d, d, d, 90.0F, 90.0F)
+        p.CloseFigure()
+        Return p
+    End Function
+
+        Dim attachSmoothTopCardFilterBtn As Action(Of Button) =
+    Sub(btn As Button)
+        If btn Is Nothing Then Return
+
+        Try
+            Dim btnProp = GetType(Control).GetProperty("DoubleBuffered", Reflection.BindingFlags.Instance Or Reflection.BindingFlags.NonPublic)
+            If btnProp IsNot Nothing Then btnProp.SetValue(btn, True, Nothing)
+        Catch
+        End Try
+
+        Dim btnRadius As Single = 8.0F
+
+        Dim updateTopCardBtnRegion As Action =
+            Sub()
+                If btn.Width <= 1 OrElse btn.Height <= 1 Then Return
+                Dim clipRect As New RectangleF(0.0F, 0.0F, CSng(btn.Width), CSng(btn.Height))
+                Using path As Drawing2D.GraphicsPath = buildTopCardFilterPath(clipRect, btnRadius + 1.0F)
+                    Dim oldRegion = btn.Region
+                    btn.Region = New Region(path)
+                    If oldRegion IsNot Nothing Then oldRegion.Dispose()
+                End Using
+            End Sub
+
+        updateTopCardBtnRegion()
+
+        If btn.AccessibleDescription <> "SmoothTopCardRestockFilter" Then
+            btn.AccessibleDescription = "SmoothTopCardRestockFilter"
+
+            Dim isHovered As Boolean = False
+            Dim isPressed As Boolean = False
+
+            AddHandler btn.HandleCreated,
+                Sub(sender, e)
+                    updateTopCardBtnRegion()
+                    btn.Invalidate()
+                End Sub
+
+            AddHandler btn.Resize,
+                Sub(sender, e)
+                    updateTopCardBtnRegion()
+                    btn.Invalidate()
+                End Sub
+
+            AddHandler btn.MouseEnter,
+                Sub(sender, e)
+                    isHovered = True
+                    btn.Invalidate()
+                End Sub
+
+            AddHandler btn.MouseLeave,
+                Sub(sender, e)
+                    isHovered = False
+                    isPressed = False
+                    btn.Invalidate()
+                End Sub
+
+            AddHandler btn.MouseDown,
+                Sub(sender, e)
+                    If e.Button = MouseButtons.Left Then
+                        isPressed = True
+                        btn.Invalidate()
+                    End If
+                End Sub
+
+            AddHandler btn.MouseUp,
+                Sub(sender, e)
+                    isPressed = False
+                    btn.Invalidate()
+                End Sub
+
+            AddHandler btn.Paint,
+                Sub(sender, e)
+                    If btn.ClientSize.Width <= 2 OrElse btn.ClientSize.Height <= 2 Then Return
+
+                    Dim g As Graphics = e.Graphics
+                    g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+                    g.PixelOffsetMode = Drawing2D.PixelOffsetMode.HighQuality
+                    g.CompositingQuality = Drawing2D.CompositingQuality.HighQuality
+                    g.InterpolationMode = Drawing2D.InterpolationMode.HighQualityBicubic
+
+                    Dim hostBg As Color = If(topCard.BackColor <> Color.Transparent, topCard.BackColor, Color.White)
+                    g.Clear(hostBg)
+
+                    Dim isActive As Boolean = (btn.ForeColor = Color.White) OrElse (btn.BackColor = darkGreen)
+                    Dim fillColor As Color
+                    Dim rimColor As Color
+                    Dim textColor As Color
+
+                    If isActive Then
+                        fillColor = If(isPressed OrElse isHovered, Color.FromArgb(24, 132, 82), darkGreen)
+                        rimColor = Color.FromArgb(54, 140, 96)
+                        textColor = Color.White
+                    Else
+                        fillColor = If(isPressed OrElse isHovered, Color.FromArgb(222, 240, 230), Color.FromArgb(235, 246, 240))
+                        rimColor = darkGreen
+                        textColor = darkGreen
+                    End If
+
+                    Dim drawRect As New RectangleF(1.5F, 1.5F, btn.ClientSize.Width - 3.0F, btn.ClientSize.Height - 3.0F)
+                    Dim safeRadius As Single = Math.Min(btnRadius, Math.Min(drawRect.Width, drawRect.Height) / 2.0F)
+
+                    Using fillPath As Drawing2D.GraphicsPath = buildTopCardFilterPath(drawRect, safeRadius),
+                          brush As New SolidBrush(fillColor),
+                          rimPen As New Pen(rimColor, 1.25F)
+                        rimPen.LineJoin = Drawing2D.LineJoin.Round
+                        rimPen.StartCap = Drawing2D.LineCap.Round
+                        rimPen.EndCap = Drawing2D.LineCap.Round
+                        g.FillPath(brush, fillPath)
+                        g.DrawPath(rimPen, fillPath)
+                    End Using
+
+                    TextRenderer.DrawText(
+                        g,
+                        btn.Text,
+                        btn.Font,
+                        Rectangle.Round(drawRect),
+                        textColor,
+                        TextFormatFlags.HorizontalCenter Or TextFormatFlags.VerticalCenter Or TextFormatFlags.SingleLine Or TextFormatFlags.EndEllipsis
+                    )
+                End Sub
+        End If
+
+        btn.Invalidate()
+    End Sub
+
+        attachSmoothTopCardFilterBtn(restockAllFilterBtn)
+        attachSmoothTopCardFilterBtn(restockLowFilterBtn)
+
+        topCard.Controls.Add(restockAllFilterBtn)
+        topCard.Controls.Add(restockLowFilterBtn)
 
         restockSearchBox = New TextBox With {
             .BorderStyle = BorderStyle.None,
@@ -689,19 +1038,148 @@ Public Class Staff
         restockSearchBox.SetBounds(34, 6, restockSearchFrame.ClientSize.Width - 44, 22)
 
         Dim refreshBtn As New Button With {
-            .Text = "Refresh",
-            .Size = New Size(96, 34),
-            .Anchor = AnchorStyles.Top Or AnchorStyles.Right,
-            .BackColor = Color.FromArgb(25, 120, 75),
-            .ForeColor = Color.White,
-            .FlatStyle = FlatStyle.Flat,
-            .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold),
-            .Cursor = Cursors.Hand,
-            .UseVisualStyleBackColor = False
-        }
+    .Text = "Refresh",
+    .Size = New Size(96, 34),
+    .Anchor = AnchorStyles.Top Or AnchorStyles.Right,
+    .BackColor = Color.FromArgb(25, 120, 75),
+    .ForeColor = Color.White,
+    .FlatStyle = FlatStyle.Flat,
+    .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold),
+    .Cursor = Cursors.Hand,
+    .UseVisualStyleBackColor = False
+}
         refreshBtn.FlatAppearance.BorderSize = 0
-        refreshBtn.FlatAppearance.MouseOverBackColor = Color.FromArgb(24, 132, 82)
-        refreshBtn.FlatAppearance.MouseDownBackColor = Color.FromArgb(16, 88, 54)
+        refreshBtn.FlatAppearance.MouseOverBackColor = Color.Transparent
+        refreshBtn.FlatAppearance.MouseDownBackColor = Color.Transparent
+
+        Try
+            Dim btnProp = GetType(Control).GetProperty("DoubleBuffered", Reflection.BindingFlags.Instance Or Reflection.BindingFlags.NonPublic)
+            If btnProp IsNot Nothing Then btnProp.SetValue(refreshBtn, True, Nothing)
+        Catch
+        End Try
+
+        Dim buildRefreshBtnPath As Func(Of RectangleF, Single, Drawing2D.GraphicsPath) =
+            Function(rect As RectangleF, radius As Single) As Drawing2D.GraphicsPath
+                Dim p As New Drawing2D.GraphicsPath()
+                Dim d As Single = Math.Max(1.0F, radius * 2.0F)
+                d = Math.Min(d, Math.Min(rect.Width, rect.Height))
+                If radius <= 0.0F OrElse rect.Width <= 0.0F OrElse rect.Height <= 0.0F Then
+                    p.AddRectangle(rect)
+                    p.CloseFigure()
+                    Return p
+                End If
+                p.AddArc(rect.Left, rect.Top, d, d, 180.0F, 90.0F)
+                p.AddArc(rect.Right - d, rect.Top, d, d, 270.0F, 90.0F)
+                p.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0.0F, 90.0F)
+                p.AddArc(rect.Left, rect.Bottom - d, d, d, 90.0F, 90.0F)
+                p.CloseFigure()
+                Return p
+            End Function
+
+        Dim refreshHovered As Boolean = False
+        Dim refreshPressed As Boolean = False
+        Dim refreshRadius As Single = 8.0F
+
+        Dim updateRefreshBtnRegion As Action =
+            Sub()
+                If refreshBtn.Width <= 1 OrElse refreshBtn.Height <= 1 Then Return
+                Dim clipRect As New RectangleF(0.0F, 0.0F, CSng(refreshBtn.Width), CSng(refreshBtn.Height))
+                Using path As Drawing2D.GraphicsPath = buildRefreshBtnPath(clipRect, refreshRadius + 1.5F)
+                    Dim oldRegion = refreshBtn.Region
+                    refreshBtn.Region = New Region(path)
+                    If oldRegion IsNot Nothing Then oldRegion.Dispose()
+                End Using
+            End Sub
+
+        updateRefreshBtnRegion()
+
+        AddHandler refreshBtn.HandleCreated,
+            Sub(sender, e)
+                updateRefreshBtnRegion()
+                refreshBtn.Invalidate()
+            End Sub
+
+        AddHandler refreshBtn.Resize,
+            Sub(sender, e)
+                updateRefreshBtnRegion()
+                refreshBtn.Invalidate()
+            End Sub
+
+        AddHandler refreshBtn.MouseEnter,
+            Sub(sender, e)
+                refreshHovered = True
+                refreshBtn.Invalidate()
+            End Sub
+
+        AddHandler refreshBtn.MouseLeave,
+            Sub(sender, e)
+                refreshHovered = False
+                refreshPressed = False
+                refreshBtn.Invalidate()
+            End Sub
+
+        AddHandler refreshBtn.MouseDown,
+            Sub(sender, e)
+                If e.Button = MouseButtons.Left Then
+                    refreshPressed = True
+                    refreshBtn.Invalidate()
+                End If
+            End Sub
+
+        AddHandler refreshBtn.MouseUp,
+            Sub(sender, e)
+                refreshPressed = False
+                refreshBtn.Invalidate()
+            End Sub
+
+        AddHandler refreshBtn.Paint,
+            Sub(sender, e)
+                If refreshBtn.ClientSize.Width <= 2 OrElse refreshBtn.ClientSize.Height <= 2 Then Return
+
+                Dim g As Graphics = e.Graphics
+                g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+                g.PixelOffsetMode = Drawing2D.PixelOffsetMode.HighQuality
+                g.CompositingQuality = Drawing2D.CompositingQuality.HighQuality
+                g.InterpolationMode = Drawing2D.InterpolationMode.HighQualityBicubic
+
+                Dim parentBg As Color = Color.White
+                If refreshBtn.Parent IsNot Nothing AndAlso refreshBtn.Parent.BackColor <> Color.Transparent Then
+                    parentBg = refreshBtn.Parent.BackColor
+                End If
+                g.Clear(parentBg)
+
+                Dim fillColor As Color
+                If refreshPressed Then
+                    fillColor = Color.FromArgb(16, 88, 54)
+                ElseIf refreshHovered Then
+                    fillColor = Color.FromArgb(24, 132, 82)
+                Else
+                    fillColor = Color.FromArgb(25, 120, 75)
+                End If
+
+                Dim rimColor As Color = Color.FromArgb(54, 140, 96)
+                Dim drawRect As New RectangleF(1.5F, 1.5F, refreshBtn.ClientSize.Width - 3.0F, refreshBtn.ClientSize.Height - 3.0F)
+                Dim safeRadius As Single = Math.Min(refreshRadius, Math.Min(drawRect.Width, drawRect.Height) / 2.0F)
+
+                Using fillPath As Drawing2D.GraphicsPath = buildRefreshBtnPath(drawRect, safeRadius),
+                      brush As New SolidBrush(fillColor),
+                      rimPen As New Pen(rimColor, 1.25F)
+                    rimPen.LineJoin = Drawing2D.LineJoin.Round
+                    rimPen.StartCap = Drawing2D.LineCap.Round
+                    rimPen.EndCap = Drawing2D.LineCap.Round
+                    g.FillPath(brush, fillPath)
+                    g.DrawPath(rimPen, fillPath)
+                End Using
+
+                TextRenderer.DrawText(
+                    g,
+                    refreshBtn.Text,
+                    refreshBtn.Font,
+                    Rectangle.Round(drawRect),
+                    Color.White,
+                    TextFormatFlags.HorizontalCenter Or TextFormatFlags.VerticalCenter Or TextFormatFlags.SingleLine Or TextFormatFlags.EndEllipsis
+                )
+            End Sub
         AddHandler refreshBtn.Resize, Sub(s, e) ApplyStaffRoundedCorners(refreshBtn, 8)
         ApplyStaffRoundedCorners(refreshBtn, 8)
         refreshBtn.Location = New Point(topCard.ClientSize.Width - refreshBtn.Width - 18, 58)
@@ -794,23 +1272,163 @@ Public Class Staff
         rightCard.Controls.Add(New Label With {.Text = "Item Placement (Shelf / Cabinet)", .AutoSize = True, .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold), .ForeColor = Color.FromArgb(55, 65, 60), .Location = New Point(18, 78)})
         restockPlacementTextBox = New TextBox With {.Location = New Point(18, 98), .Width = 220, .Font = New Font("Segoe UI", 9.5F), .PlaceholderText = "e.g., Shelf A - Row 1", .Enabled = False}
         restockSavePlacementButton = New Button With {
-            .Text = "Save Placement",
-            .Size = New Size(118, 28),
-            .Location = New Point(246, 97),
-            .BackColor = Color.FromArgb(25, 120, 75),
-            .ForeColor = Color.White,
-            .FlatStyle = FlatStyle.Flat,
-            .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold),
-            .Cursor = Cursors.Hand,
-            .Enabled = False,
-            .UseVisualStyleBackColor = False
-        }
+    .Text = "Save Placement",
+    .Size = New Size(118, 28),
+    .Location = New Point(246, 97),
+    .BackColor = Color.FromArgb(25, 120, 75),
+    .ForeColor = Color.White,
+    .FlatStyle = FlatStyle.Flat,
+    .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold),
+    .Cursor = Cursors.Hand,
+    .Enabled = False,
+    .UseVisualStyleBackColor = False
+}
         restockSavePlacementButton.FlatAppearance.BorderSize = 0
-        restockSavePlacementButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(24, 132, 82)
-        restockSavePlacementButton.FlatAppearance.MouseDownBackColor = Color.FromArgb(16, 88, 54)
-        AddHandler restockSavePlacementButton.Resize, Sub(s, e) ApplyStaffRoundedCorners(restockSavePlacementButton, 8)
-        ApplyStaffRoundedCorners(restockSavePlacementButton, 8)
+        restockSavePlacementButton.FlatAppearance.MouseOverBackColor = Color.Transparent
+        restockSavePlacementButton.FlatAppearance.MouseDownBackColor = Color.Transparent
+
+        Try
+            Dim btnProp = GetType(Control).GetProperty("DoubleBuffered", Reflection.BindingFlags.Instance Or Reflection.BindingFlags.NonPublic)
+            If btnProp IsNot Nothing Then btnProp.SetValue(restockSavePlacementButton, True, Nothing)
+        Catch
+        End Try
+
+        Dim buildSavePlacementPath As Func(Of RectangleF, Single, Drawing2D.GraphicsPath) =
+    Function(rect As RectangleF, radius As Single) As Drawing2D.GraphicsPath
+        Dim p As New Drawing2D.GraphicsPath()
+        Dim d As Single = Math.Max(1.0F, radius * 2.0F)
+        d = Math.Min(d, Math.Min(rect.Width, rect.Height))
+        If radius <= 0.0F OrElse rect.Width <= 0.0F OrElse rect.Height <= 0.0F Then
+            p.AddRectangle(rect)
+            p.CloseFigure()
+            Return p
+        End If
+        p.AddArc(rect.Left, rect.Top, d, d, 180.0F, 90.0F)
+        p.AddArc(rect.Right - d, rect.Top, d, d, 270.0F, 90.0F)
+        p.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0.0F, 90.0F)
+        p.AddArc(rect.Left, rect.Bottom - d, d, d, 90.0F, 90.0F)
+        p.CloseFigure()
+        Return p
+    End Function
+
+        Dim savePlacementHovered As Boolean = False
+        Dim savePlacementPressed As Boolean = False
+        Dim savePlacementRadius As Single = 8.0F
+
+        Dim updateSavePlacementRegion As Action =
+    Sub()
+        If restockSavePlacementButton.Width <= 1 OrElse restockSavePlacementButton.Height <= 1 Then Return
+        Dim clipRect As New RectangleF(0.0F, 0.0F, CSng(restockSavePlacementButton.Width), CSng(restockSavePlacementButton.Height))
+        Using path As Drawing2D.GraphicsPath = buildSavePlacementPath(clipRect, savePlacementRadius + 1.0F)
+            Dim oldRegion = restockSavePlacementButton.Region
+            restockSavePlacementButton.Region = New Region(path)
+            If oldRegion IsNot Nothing Then oldRegion.Dispose()
+        End Using
+    End Sub
+
+        updateSavePlacementRegion()
+
+        AddHandler restockSavePlacementButton.HandleCreated,
+    Sub(sender, e)
+        updateSavePlacementRegion()
+        restockSavePlacementButton.Invalidate()
+    End Sub
+
+        AddHandler restockSavePlacementButton.Resize,
+    Sub(sender, e)
+        updateSavePlacementRegion()
+        restockSavePlacementButton.Invalidate()
+    End Sub
+
+        AddHandler restockSavePlacementButton.EnabledChanged,
+    Sub(sender, e)
+        If Not restockSavePlacementButton.Enabled Then
+            savePlacementHovered = False
+            savePlacementPressed = False
+        End If
+        restockSavePlacementButton.Invalidate()
+    End Sub
+
+        AddHandler restockSavePlacementButton.MouseEnter,
+    Sub(sender, e)
+        If Not restockSavePlacementButton.Enabled Then Return
+        savePlacementHovered = True
+        restockSavePlacementButton.Invalidate()
+    End Sub
+
+        AddHandler restockSavePlacementButton.MouseLeave,
+    Sub(sender, e)
+        savePlacementHovered = False
+        savePlacementPressed = False
+        restockSavePlacementButton.Invalidate()
+    End Sub
+
+        AddHandler restockSavePlacementButton.MouseDown,
+    Sub(sender, e)
+        If restockSavePlacementButton.Enabled AndAlso e.Button = MouseButtons.Left Then
+            savePlacementPressed = True
+            restockSavePlacementButton.Invalidate()
+        End If
+    End Sub
+
+        AddHandler restockSavePlacementButton.MouseUp,
+    Sub(sender, e)
+        savePlacementPressed = False
+        restockSavePlacementButton.Invalidate()
+    End Sub
+
+        AddHandler restockSavePlacementButton.Paint,
+    Sub(sender, e)
+        If restockSavePlacementButton.ClientSize.Width <= 2 OrElse restockSavePlacementButton.ClientSize.Height <= 2 Then Return
+
+        Dim g As Graphics = e.Graphics
+        g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+        g.PixelOffsetMode = Drawing2D.PixelOffsetMode.HighQuality
+        g.CompositingQuality = Drawing2D.CompositingQuality.HighQuality
+        g.InterpolationMode = Drawing2D.InterpolationMode.HighQualityBicubic
+
+        Dim hostBg As Color = Color.White
+        If rightCard IsNot Nothing AndAlso rightCard.BackColor <> Color.Transparent Then
+            hostBg = rightCard.BackColor
+        End If
+        g.Clear(hostBg)
+
+        Dim baseFill As Color = Color.FromArgb(25, 120, 75)
+        Dim fillColor As Color
+        If Not restockSavePlacementButton.Enabled Then
+            fillColor = Color.FromArgb(
+                Math.Min(255, (baseFill.R + 255) \ 2),
+                Math.Min(255, (baseFill.G + 255) \ 2),
+                Math.Min(255, (baseFill.B + 255) \ 2)
+            )
+        ElseIf savePlacementPressed Then
+            fillColor = Color.FromArgb(16, 88, 54)
+        ElseIf savePlacementHovered Then
+            fillColor = Color.FromArgb(24, 132, 82)
+        Else
+            fillColor = baseFill
+        End If
+
+        Dim drawRect As New RectangleF(1.0F, 1.0F, restockSavePlacementButton.ClientSize.Width - 2.0F, restockSavePlacementButton.ClientSize.Height - 2.0F)
+        Dim safeRadius As Single = Math.Min(savePlacementRadius, Math.Min(drawRect.Width, drawRect.Height) / 2.0F)
+
+        Using fillPath As Drawing2D.GraphicsPath = buildSavePlacementPath(drawRect, safeRadius),
+              brush As New SolidBrush(fillColor)
+            g.FillPath(brush, fillPath)
+        End Using
+
+        TextRenderer.DrawText(
+            g,
+            restockSavePlacementButton.Text,
+            restockSavePlacementButton.Font,
+            Rectangle.Round(drawRect),
+            Color.White,
+            TextFormatFlags.HorizontalCenter Or TextFormatFlags.VerticalCenter Or TextFormatFlags.SingleLine Or TextFormatFlags.EndEllipsis
+        )
+    End Sub
+
         AddHandler restockSavePlacementButton.Click, AddressOf RestockSavePlacement_Click
+        rightCard.Controls.Add(restockSavePlacementButton)
 
         rightCard.Controls.Add(New Label With {.Text = "INCOMING BATCH DETAILS", .AutoSize = True, .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold), .ForeColor = darkGreen, .Location = New Point(18, 140)})
 
@@ -837,22 +1455,161 @@ Public Class Staff
         restockSupplierCombo = New ComboBox With {.Location = New Point(18, 300), .Width = 346, .DropDownStyle = ComboBoxStyle.DropDownList, .Font = New Font("Segoe UI", 9.5F), .Enabled = False}
 
         restockSubmitButton = New Button With {
-            .Text = "RECORD RESTOCK",
-            .Size = New Size(346, 40),
-            .Location = New Point(18, 342),
-            .BackColor = darkGreen,
-            .ForeColor = Color.White,
-            .FlatStyle = FlatStyle.Flat,
-            .Font = New Font("Segoe UI", 9.5F, FontStyle.Bold),
-            .Cursor = Cursors.Hand,
-            .Enabled = False,
-            .UseVisualStyleBackColor = False
-        }
+    .Text = "RECORD RESTOCK",
+    .Size = New Size(346, 40),
+    .Location = New Point(18, 342),
+    .BackColor = darkGreen,
+    .ForeColor = Color.White,
+    .FlatStyle = FlatStyle.Flat,
+    .Font = New Font("Segoe UI", 9.5F, FontStyle.Bold),
+    .Cursor = Cursors.Hand,
+    .Enabled = False,
+    .UseVisualStyleBackColor = False
+}
         restockSubmitButton.FlatAppearance.BorderSize = 0
-        restockSubmitButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(24, 132, 82)
-        restockSubmitButton.FlatAppearance.MouseDownBackColor = Color.FromArgb(16, 88, 54)
-        AddHandler restockSubmitButton.Resize, Sub(s, e) ApplyStaffRoundedCorners(restockSubmitButton, 8)
-        ApplyStaffRoundedCorners(restockSubmitButton, 8)
+        restockSubmitButton.FlatAppearance.MouseOverBackColor = Color.Transparent
+        restockSubmitButton.FlatAppearance.MouseDownBackColor = Color.Transparent
+
+        Try
+            Dim btnProp = GetType(Control).GetProperty("DoubleBuffered", Reflection.BindingFlags.Instance Or Reflection.BindingFlags.NonPublic)
+            If btnProp IsNot Nothing Then btnProp.SetValue(restockSubmitButton, True, Nothing)
+        Catch
+        End Try
+
+        Dim buildSubmitRestockPath As Func(Of RectangleF, Single, Drawing2D.GraphicsPath) =
+    Function(rect As RectangleF, radius As Single) As Drawing2D.GraphicsPath
+        Dim p As New Drawing2D.GraphicsPath()
+        Dim d As Single = Math.Max(1.0F, radius * 2.0F)
+        d = Math.Min(d, Math.Min(rect.Width, rect.Height))
+        If radius <= 0.0F OrElse rect.Width <= 0.0F OrElse rect.Height <= 0.0F Then
+            p.AddRectangle(rect)
+            p.CloseFigure()
+            Return p
+        End If
+        p.AddArc(rect.Left, rect.Top, d, d, 180.0F, 90.0F)
+        p.AddArc(rect.Right - d, rect.Top, d, d, 270.0F, 90.0F)
+        p.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0.0F, 90.0F)
+        p.AddArc(rect.Left, rect.Bottom - d, d, d, 90.0F, 90.0F)
+        p.CloseFigure()
+        Return p
+    End Function
+
+        Dim submitRestockHovered As Boolean = False
+        Dim submitRestockPressed As Boolean = False
+        Dim submitRestockRadius As Single = 8.0F
+
+        Dim updateSubmitRestockRegion As Action =
+    Sub()
+        If restockSubmitButton.Width <= 1 OrElse restockSubmitButton.Height <= 1 Then Return
+        Dim clipRect As New RectangleF(0.0F, 0.0F, CSng(restockSubmitButton.Width), CSng(restockSubmitButton.Height))
+        Using path As Drawing2D.GraphicsPath = buildSubmitRestockPath(clipRect, submitRestockRadius + 1.0F)
+            Dim oldRegion = restockSubmitButton.Region
+            restockSubmitButton.Region = New Region(path)
+            If oldRegion IsNot Nothing Then oldRegion.Dispose()
+        End Using
+    End Sub
+
+        updateSubmitRestockRegion()
+
+        AddHandler restockSubmitButton.HandleCreated,
+    Sub(sender, e)
+        updateSubmitRestockRegion()
+        restockSubmitButton.Invalidate()
+    End Sub
+
+        AddHandler restockSubmitButton.Resize,
+    Sub(sender, e)
+        updateSubmitRestockRegion()
+        restockSubmitButton.Invalidate()
+    End Sub
+
+        AddHandler restockSubmitButton.EnabledChanged,
+    Sub(sender, e)
+        If Not restockSubmitButton.Enabled Then
+            submitRestockHovered = False
+            submitRestockPressed = False
+        End If
+        restockSubmitButton.Invalidate()
+    End Sub
+
+        AddHandler restockSubmitButton.MouseEnter,
+    Sub(sender, e)
+        If Not restockSubmitButton.Enabled Then Return
+        submitRestockHovered = True
+        restockSubmitButton.Invalidate()
+    End Sub
+
+        AddHandler restockSubmitButton.MouseLeave,
+    Sub(sender, e)
+        submitRestockHovered = False
+        submitRestockPressed = False
+        restockSubmitButton.Invalidate()
+    End Sub
+
+        AddHandler restockSubmitButton.MouseDown,
+    Sub(sender, e)
+        If restockSubmitButton.Enabled AndAlso e.Button = MouseButtons.Left Then
+            submitRestockPressed = True
+            restockSubmitButton.Invalidate()
+        End If
+    End Sub
+
+        AddHandler restockSubmitButton.MouseUp,
+    Sub(sender, e)
+        submitRestockPressed = False
+        restockSubmitButton.Invalidate()
+    End Sub
+
+        AddHandler restockSubmitButton.Paint,
+    Sub(sender, e)
+        If restockSubmitButton.ClientSize.Width <= 2 OrElse restockSubmitButton.ClientSize.Height <= 2 Then Return
+
+        Dim g As Graphics = e.Graphics
+        g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+        g.PixelOffsetMode = Drawing2D.PixelOffsetMode.HighQuality
+        g.CompositingQuality = Drawing2D.CompositingQuality.HighQuality
+        g.InterpolationMode = Drawing2D.InterpolationMode.HighQualityBicubic
+
+        Dim hostBg As Color = Color.White
+        If restockSubmitButton.Parent IsNot Nothing AndAlso restockSubmitButton.Parent.BackColor <> Color.Transparent Then
+            hostBg = restockSubmitButton.Parent.BackColor
+        End If
+        g.Clear(hostBg)
+
+        Dim baseFill As Color = If(restockSubmitButton.BackColor <> Color.Transparent, restockSubmitButton.BackColor, darkGreen)
+        Dim fillColor As Color
+        If Not restockSubmitButton.Enabled Then
+            fillColor = Color.FromArgb(
+                Math.Min(255, (baseFill.R + 255) \ 2),
+                Math.Min(255, (baseFill.G + 255) \ 2),
+                Math.Min(255, (baseFill.B + 255) \ 2)
+            )
+        ElseIf submitRestockPressed Then
+            fillColor = Color.FromArgb(16, 88, 54)
+        ElseIf submitRestockHovered Then
+            fillColor = Color.FromArgb(24, 132, 82)
+        Else
+            fillColor = baseFill
+        End If
+
+        Dim drawRect As New RectangleF(1.0F, 1.0F, restockSubmitButton.ClientSize.Width - 2.0F, restockSubmitButton.ClientSize.Height - 2.0F)
+        Dim safeRadius As Single = Math.Min(submitRestockRadius, Math.Min(drawRect.Width, drawRect.Height) / 2.0F)
+
+        Using fillPath As Drawing2D.GraphicsPath = buildSubmitRestockPath(drawRect, safeRadius),
+              brush As New SolidBrush(fillColor)
+            g.FillPath(brush, fillPath)
+        End Using
+
+        TextRenderer.DrawText(
+            g,
+            restockSubmitButton.Text,
+            restockSubmitButton.Font,
+            Rectangle.Round(drawRect),
+            restockSubmitButton.ForeColor,
+            TextFormatFlags.HorizontalCenter Or TextFormatFlags.VerticalCenter Or TextFormatFlags.SingleLine Or TextFormatFlags.EndEllipsis
+        )
+    End Sub
+
         AddHandler restockSubmitButton.Click, AddressOf RestockSubmit_Click
 
         rightCard.Controls.Add(New Label With {.Text = "EXISTING BATCHES FOR SELECTED PRODUCT", .AutoSize = True, .Font = New Font("Segoe UI", 8.0F, FontStyle.Bold), .ForeColor = Color.Gray, .Location = New Point(18, 398)})
@@ -2123,38 +2880,201 @@ Public Class Staff
                 wholesaleCustomerSearchBox.SetBounds(36, 0, Math.Max(100, customerSearchFrame.ClientSize.Width - 46), customerSearchFrame.ClientSize.Height)
             End Sub
         Dim addButton As New Button With {
-            .Text = "Add Client",
-            .Dock = DockStyle.Fill,
-            .BackColor = darkGreen,
-            .ForeColor = Color.White,
-            .FlatStyle = FlatStyle.Flat,
-            .Font = New Font("Segoe UI", 9.0F, FontStyle.Bold),
-            .Margin = New Padding(4, 4, 4, 4),
-            .Cursor = Cursors.Hand,
-            .UseVisualStyleBackColor = False
-        }
+    .Text = "Add Client",
+    .Dock = DockStyle.Fill,
+    .BackColor = darkGreen,
+    .ForeColor = Color.White,
+    .FlatStyle = FlatStyle.Flat,
+    .Font = New Font("Segoe UI", 9.0F, FontStyle.Bold),
+    .Margin = New Padding(4, 4, 4, 4),
+    .Cursor = Cursors.Hand,
+    .UseVisualStyleBackColor = False
+}
         addButton.FlatAppearance.BorderSize = 0
-        addButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(24, 132, 82)
-        addButton.FlatAppearance.MouseDownBackColor = Color.FromArgb(16, 88, 54)
-        AddHandler addButton.Resize, Sub(sender, e) ApplyStaffRoundedCorners(addButton, 8)
-        ApplyStaffRoundedCorners(addButton, 8)
+        addButton.FlatAppearance.MouseOverBackColor = Color.Transparent
+        addButton.FlatAppearance.MouseDownBackColor = Color.Transparent
+
         Dim deleteButton As New Button With {
-            .Text = "Delete",
-            .Dock = DockStyle.Fill,
-            .BackColor = Color.FromArgb(198, 40, 40),
-            .ForeColor = Color.White,
-            .FlatStyle = FlatStyle.Flat,
-            .Font = New Font("Segoe UI", 9.0F, FontStyle.Bold),
-            .Margin = New Padding(4, 4, 4, 4),
-            .Cursor = Cursors.Hand,
-            .Enabled = False,
-            .UseVisualStyleBackColor = False
-        }
+    .Text = "Delete",
+    .Dock = DockStyle.Fill,
+    .BackColor = Color.FromArgb(198, 40, 40),
+    .ForeColor = Color.White,
+    .FlatStyle = FlatStyle.Flat,
+    .Font = New Font("Segoe UI", 9.0F, FontStyle.Bold),
+    .Margin = New Padding(4, 4, 4, 4),
+    .Cursor = Cursors.Hand,
+    .Enabled = False,
+    .UseVisualStyleBackColor = False
+}
         deleteButton.FlatAppearance.BorderSize = 0
-        deleteButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(183, 28, 28)
-        deleteButton.FlatAppearance.MouseDownBackColor = Color.FromArgb(161, 23, 23)
-        AddHandler deleteButton.Resize, Sub(sender, e) ApplyStaffRoundedCorners(deleteButton, 8)
-        ApplyStaffRoundedCorners(deleteButton, 8)
+        deleteButton.FlatAppearance.MouseOverBackColor = Color.Transparent
+        deleteButton.FlatAppearance.MouseDownBackColor = Color.Transparent
+
+        Dim buildClientBtnPath As Func(Of RectangleF, Single, Drawing2D.GraphicsPath) =
+    Function(rect As RectangleF, radius As Single) As Drawing2D.GraphicsPath
+        Dim p As New Drawing2D.GraphicsPath()
+        Dim d As Single = Math.Max(1.0F, radius * 2.0F)
+        d = Math.Min(d, Math.Min(rect.Width, rect.Height))
+        If radius <= 0.0F OrElse rect.Width <= 0.0F OrElse rect.Height <= 0.0F Then
+            p.AddRectangle(rect)
+            p.CloseFigure()
+            Return p
+        End If
+        p.AddArc(rect.Left, rect.Top, d, d, 180.0F, 90.0F)
+        p.AddArc(rect.Right - d, rect.Top, d, d, 270.0F, 90.0F)
+        p.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0.0F, 90.0F)
+        p.AddArc(rect.Left, rect.Bottom - d, d, d, 90.0F, 90.0F)
+        p.CloseFigure()
+        Return p
+    End Function
+
+        Dim attachSmoothClientButton As Action(Of Button, Color, Color, Color, Color) =
+    Sub(btn As Button, baseCol As Color, hoverCol As Color, pressCol As Color, rimCol As Color)
+        Try
+            Dim btnProp = GetType(Control).GetProperty("DoubleBuffered", Reflection.BindingFlags.Instance Or Reflection.BindingFlags.NonPublic)
+            If btnProp IsNot Nothing Then btnProp.SetValue(btn, True, Nothing)
+        Catch
+        End Try
+
+        Dim isHovered As Boolean = False
+        Dim isPressed As Boolean = False
+        Dim btnRadius As Single = 8.0F
+
+        Dim updateClientBtnRegion As Action =
+            Sub()
+                If btn.Width <= 1 OrElse btn.Height <= 1 Then Return
+                Dim clipRect As New RectangleF(0.0F, 0.0F, CSng(btn.Width), CSng(btn.Height))
+                Using path As Drawing2D.GraphicsPath = buildClientBtnPath(clipRect, btnRadius + 1.0F)
+                    Dim oldRegion = btn.Region
+                    btn.Region = New Region(path)
+                    oldRegion?.Dispose()
+                End Using
+            End Sub
+
+        updateClientBtnRegion()
+
+        AddHandler btn.HandleCreated,
+            Sub()
+                updateClientBtnRegion()
+                btn.Invalidate()
+            End Sub
+
+        AddHandler btn.Resize,
+            Sub()
+                updateClientBtnRegion()
+                btn.Invalidate()
+            End Sub
+
+        AddHandler btn.EnabledChanged,
+            Sub()
+                If Not btn.Enabled Then
+                    isHovered = False
+                    isPressed = False
+                End If
+                btn.Invalidate()
+            End Sub
+
+        AddHandler btn.MouseEnter,
+            Sub()
+                If Not btn.Enabled Then Return
+                isHovered = True
+                btn.Invalidate()
+            End Sub
+
+        AddHandler btn.MouseLeave,
+            Sub()
+                isHovered = False
+                isPressed = False
+                btn.Invalidate()
+            End Sub
+
+        AddHandler btn.MouseDown,
+            Sub(sender, e)
+                If btn.Enabled AndAlso e.Button = MouseButtons.Left Then
+                    isPressed = True
+                    btn.Invalidate()
+                End If
+            End Sub
+
+        AddHandler btn.MouseUp,
+            Sub()
+                isPressed = False
+                btn.Invalidate()
+            End Sub
+
+        AddHandler btn.Paint,
+            Sub(sender, e)
+                If btn.ClientSize.Width <= 2 OrElse btn.ClientSize.Height <= 2 Then Return
+
+                Dim g As Graphics = e.Graphics
+                g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+                g.PixelOffsetMode = Drawing2D.PixelOffsetMode.HighQuality
+                g.CompositingQuality = Drawing2D.CompositingQuality.HighQuality
+                g.InterpolationMode = Drawing2D.InterpolationMode.HighQualityBicubic
+
+                Dim hostBg As Color = If(toolbar.BackColor <> Color.Transparent, toolbar.BackColor, Color.White)
+                g.Clear(hostBg)
+
+                Dim fillColor As Color
+                Dim activeRim As Color
+                If Not btn.Enabled Then
+                    fillColor = Color.FromArgb(
+                        Math.Min(255, (baseCol.R + 255) \ 2),
+                        Math.Min(255, (baseCol.G + 255) \ 2),
+                        Math.Min(255, (baseCol.B + 255) \ 2)
+                    )
+                    activeRim = Color.FromArgb(228, 204, 204)
+                ElseIf isPressed Then
+                    fillColor = pressCol
+                    activeRim = rimCol
+                ElseIf isHovered Then
+                    fillColor = hoverCol
+                    activeRim = rimCol
+                Else
+                    fillColor = baseCol
+                    activeRim = rimCol
+                End If
+
+                Dim drawRect As New RectangleF(1.5F, 1.5F, btn.ClientSize.Width - 3.0F, btn.ClientSize.Height - 3.0F)
+                Dim safeRadius As Single = Math.Min(btnRadius, Math.Min(drawRect.Width, drawRect.Height) / 2.0F)
+
+                Using fillPath As Drawing2D.GraphicsPath = buildClientBtnPath(drawRect, safeRadius),
+                      brush As New SolidBrush(fillColor),
+                      rimPen As New Pen(activeRim, 1.25F)
+                    rimPen.LineJoin = Drawing2D.LineJoin.Round
+                    rimPen.StartCap = Drawing2D.LineCap.Round
+                    rimPen.EndCap = Drawing2D.LineCap.Round
+                    g.FillPath(brush, fillPath)
+                    g.DrawPath(rimPen, fillPath)
+                End Using
+
+                TextRenderer.DrawText(
+                    g,
+                    btn.Text,
+                    btn.Font,
+                    Rectangle.Round(drawRect),
+                    Color.White,
+                    TextFormatFlags.HorizontalCenter Or TextFormatFlags.VerticalCenter Or TextFormatFlags.SingleLine Or TextFormatFlags.EndEllipsis
+                )
+            End Sub
+    End Sub
+
+        attachSmoothClientButton(
+    addButton,
+    darkGreen,
+    Color.FromArgb(24, 132, 82),
+    Color.FromArgb(16, 88, 54),
+    Color.FromArgb(54, 140, 96)
+)
+
+        attachSmoothClientButton(
+    deleteButton,
+    Color.FromArgb(198, 40, 40),
+    Color.FromArgb(183, 28, 28),
+    Color.FromArgb(161, 23, 23),
+    Color.FromArgb(224, 92, 92)
+)
+
         wholesaleCustomerDeleteButton = deleteButton
         toolbar.Controls.Add(heading, 0, 0)
         toolbar.Controls.Add(customerSearchFrame, 1, 0)
@@ -3004,17 +3924,171 @@ Public Class Staff
                 .Margin = New Padding(0)
             }
             Dim saveButton As New Button With {
-                .Text = If(existingCustomer Is Nothing, "Add Customer", "Save Changes"),
-                .Size = New Size(112, 34),
-                .BackColor = darkGreen,
-                .ForeColor = Color.White,
-                .FlatStyle = FlatStyle.Flat,
-                .Font = New Font("Segoe UI", 9.0F, FontStyle.Bold),
-                .DialogResult = DialogResult.None
-            }
+    .Text = If(existingCustomer Is Nothing, "Add Customer", "Save Changes"),
+    .Size = New Size(112, 34),
+    .BackColor = darkGreen,
+    .ForeColor = Color.White,
+    .FlatStyle = FlatStyle.Flat,
+    .Font = New Font("Segoe UI", 9.0F, FontStyle.Bold),
+    .DialogResult = DialogResult.None,
+    .Cursor = Cursors.Hand,
+    .UseVisualStyleBackColor = False
+}
             saveButton.FlatAppearance.BorderSize = 0
-            Dim cancelButton As New Button With {.Text = "Cancel", .Size = New Size(84, 34), .DialogResult = DialogResult.Cancel, .BackColor = Color.White, .ForeColor = Color.FromArgb(35, 55, 45), .FlatStyle = FlatStyle.Flat}
-            cancelButton.FlatAppearance.BorderColor = Color.FromArgb(205, 215, 210)
+            saveButton.FlatAppearance.MouseOverBackColor = Color.Transparent
+            saveButton.FlatAppearance.MouseDownBackColor = Color.Transparent
+
+            Dim cancelButton As New Button With {
+    .Text = "Cancel",
+    .Size = New Size(84, 34),
+    .DialogResult = DialogResult.Cancel,
+    .BackColor = Color.White,
+    .ForeColor = Color.FromArgb(35, 55, 45),
+    .FlatStyle = FlatStyle.Flat,
+    .Font = New Font("Segoe UI", 9.0F),
+    .Cursor = Cursors.Hand,
+    .UseVisualStyleBackColor = False
+}
+            cancelButton.FlatAppearance.BorderSize = 0
+            cancelButton.FlatAppearance.MouseOverBackColor = Color.Transparent
+            cancelButton.FlatAppearance.MouseDownBackColor = Color.Transparent
+
+            Dim buildCustomerDialogPath As Func(Of RectangleF, Single, Drawing2D.GraphicsPath) =
+    Function(rect As RectangleF, radius As Single) As Drawing2D.GraphicsPath
+        Dim p As New Drawing2D.GraphicsPath()
+        Dim d As Single = Math.Max(1.0F, radius * 2.0F)
+        d = Math.Min(d, Math.Min(rect.Width, rect.Height))
+        If radius <= 0.0F OrElse rect.Width <= 0.0F OrElse rect.Height <= 0.0F Then
+            p.AddRectangle(rect)
+            p.CloseFigure()
+            Return p
+        End If
+        p.AddArc(rect.Left, rect.Top, d, d, 180.0F, 90.0F)
+        p.AddArc(rect.Right - d, rect.Top, d, d, 270.0F, 90.0F)
+        p.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0.0F, 90.0F)
+        p.AddArc(rect.Left, rect.Bottom - d, d, d, 90.0F, 90.0F)
+        p.CloseFigure()
+        Return p
+    End Function
+
+            Dim attachSmoothCustomerDialogButton As Action(Of Button, Boolean) =
+    Sub(btn As Button, isPrimary As Boolean)
+        Try
+            Dim btnProp = GetType(Control).GetProperty("DoubleBuffered", Reflection.BindingFlags.Instance Or Reflection.BindingFlags.NonPublic)
+            If btnProp IsNot Nothing Then btnProp.SetValue(btn, True, Nothing)
+        Catch
+        End Try
+
+        Dim isHovered As Boolean = False
+        Dim isPressed As Boolean = False
+        Dim btnRadius As Single = 8.0F
+
+        Dim updateDialogBtnRegion As Action =
+            Sub()
+                If btn.Width <= 1 OrElse btn.Height <= 1 Then Return
+                Dim clipRect As New RectangleF(0.0F, 0.0F, CSng(btn.Width), CSng(btn.Height))
+                Using path As Drawing2D.GraphicsPath = buildCustomerDialogPath(clipRect, btnRadius + 2.0F)
+                    Dim oldRegion = btn.Region
+                    btn.Region = New Region(path)
+                    oldRegion?.Dispose()
+                End Using
+            End Sub
+
+        updateDialogBtnRegion()
+
+        AddHandler btn.HandleCreated,
+            Sub()
+                updateDialogBtnRegion()
+                btn.Invalidate()
+            End Sub
+
+        AddHandler btn.Resize,
+            Sub()
+                updateDialogBtnRegion()
+                btn.Invalidate()
+            End Sub
+
+        AddHandler btn.MouseEnter,
+            Sub()
+                isHovered = True
+                btn.Invalidate()
+            End Sub
+
+        AddHandler btn.MouseLeave,
+            Sub()
+                isHovered = False
+                isPressed = False
+                btn.Invalidate()
+            End Sub
+
+        AddHandler btn.MouseDown,
+            Sub(sender, e)
+                If e.Button = MouseButtons.Left Then
+                    isPressed = True
+                    btn.Invalidate()
+                End If
+            End Sub
+
+        AddHandler btn.MouseUp,
+            Sub()
+                isPressed = False
+                btn.Invalidate()
+            End Sub
+
+        AddHandler btn.Paint,
+            Sub(sender, e)
+                If btn.ClientSize.Width <= 2 OrElse btn.ClientSize.Height <= 2 Then Return
+
+                Dim g As Graphics = e.Graphics
+                g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+                g.PixelOffsetMode = Drawing2D.PixelOffsetMode.HighQuality
+                g.CompositingQuality = Drawing2D.CompositingQuality.HighQuality
+                g.InterpolationMode = Drawing2D.InterpolationMode.HighQualityBicubic
+
+                Dim hostBg As Color = If(actions.BackColor <> Color.Transparent, actions.BackColor, dialog.BackColor)
+                g.Clear(hostBg)
+
+                Dim fillColor As Color
+                Dim rimColor As Color
+                Dim textColor As Color
+
+                If isPrimary Then
+                    fillColor = If(isPressed OrElse isHovered, Color.FromArgb(24, 132, 82), darkGreen)
+                    rimColor = Color.FromArgb(54, 140, 96)
+                    textColor = Color.White
+                Else
+                    fillColor = If(isPressed OrElse isHovered, Color.FromArgb(244, 248, 246), Color.White)
+                    rimColor = Color.FromArgb(205, 215, 210)
+                    textColor = Color.FromArgb(35, 55, 45)
+                End If
+
+                Dim drawRect As New RectangleF(1.5F, 1.5F, btn.ClientSize.Width - 3.0F, btn.ClientSize.Height - 3.0F)
+                Dim safeRadius As Single = Math.Min(btnRadius, Math.Min(drawRect.Width, drawRect.Height) / 2.0F)
+
+                Using fillPath As Drawing2D.GraphicsPath = buildCustomerDialogPath(drawRect, safeRadius),
+                      brush As New SolidBrush(fillColor),
+                      rimPen As New Pen(rimColor, 1.25F)
+                    rimPen.LineJoin = Drawing2D.LineJoin.Round
+                    rimPen.StartCap = Drawing2D.LineCap.Round
+                    rimPen.EndCap = Drawing2D.LineCap.Round
+                    g.FillPath(brush, fillPath)
+                    g.DrawPath(rimPen, fillPath)
+                End Using
+
+                TextRenderer.DrawText(
+                    g,
+                    btn.Text,
+                    btn.Font,
+                    Rectangle.Round(drawRect),
+                    textColor,
+                    TextFormatFlags.HorizontalCenter Or TextFormatFlags.VerticalCenter Or TextFormatFlags.SingleLine Or TextFormatFlags.EndEllipsis
+                )
+            End Sub
+    End Sub
+
+            attachSmoothCustomerDialogButton(saveButton, True)
+            attachSmoothCustomerDialogButton(cancelButton, False)
+
             actions.Controls.Add(saveButton)
             actions.Controls.Add(cancelButton)
             rootLayout.Controls.Add(header, 0, 0)
@@ -3228,33 +4302,139 @@ Public Class Staff
         Dim paymentDetailsValid = Not usesElectronicPayment OrElse Not String.IsNullOrWhiteSpace(wholesalePaymentReferenceBox.Text)
         Dim identityRequired = Not checkoutModeIsWholesale AndAlso customerTypeCombo.SelectedIndex > 0
         Dim identityComplete = Not String.IsNullOrWhiteSpace(customerNameTextBox.Text) AndAlso
-                               Not String.IsNullOrWhiteSpace(idNumberTextBox.Text)
+                           Not String.IsNullOrWhiteSpace(idNumberTextBox.Text)
         Dim cash As Decimal
         Dim cashValid = Decimal.TryParse(cashTextBox.Text, NumberStyles.Number, CultureInfo.CurrentCulture, cash) AndAlso cash >= 0D
         Dim subtotal = cart.Sum(Function(item) item.LineTotal)
         Dim totalDue = subtotal - Decimal.Round(subtotal * CheckoutDiscountRate(), 2)
         Dim canConfirm = (Not identityRequired OrElse identityComplete) AndAlso paymentDetailsValid AndAlso
-                         (usesElectronicPayment OrElse (cashValid AndAlso cash >= totalDue))
+                     (usesElectronicPayment OrElse (cashValid AndAlso cash >= totalDue))
+
         If confirmButtonDisabledCaption Is Nothing Then
             confirmButtonCaptionText = If(String.IsNullOrWhiteSpace(confirmButton.Text), "CONFIRM", confirmButton.Text)
             confirmButtonDisabledCaption = New Label With {
-                .Text = confirmButtonCaptionText,
-                .BackColor = darkGreen,
-                .ForeColor = Color.White,
-                .Font = confirmButton.Font,
-                .TextAlign = ContentAlignment.MiddleCenter,
-                .Cursor = Cursors.Hand,
-                .AutoSize = False,
-                .Visible = False
-            }
-            paymentCard.Controls.Add(confirmButtonDisabledCaption)
+            .Text = confirmButtonCaptionText,
+            .BackColor = darkGreen,
+            .ForeColor = Color.White,
+            .Font = confirmButton.Font,
+            .TextAlign = ContentAlignment.MiddleCenter,
+            .Cursor = Cursors.Hand,
+            .AutoSize = False,
+            .Visible = False
+        }
+
+            Try
+                Dim lblProp = GetType(Control).GetProperty("DoubleBuffered", Reflection.BindingFlags.Instance Or Reflection.BindingFlags.NonPublic)
+                If lblProp IsNot Nothing Then lblProp.SetValue(confirmButtonDisabledCaption, True, Nothing)
+            Catch
+            End Try
+
+            Dim buildDisabledCaptionPath As Func(Of RectangleF, Single, Drawing2D.GraphicsPath) =
+            Function(rect As RectangleF, radius As Single) As Drawing2D.GraphicsPath
+                Dim p As New Drawing2D.GraphicsPath()
+                Dim d As Single = Math.Max(1.0F, radius * 2.0F)
+                d = Math.Min(d, Math.Min(rect.Width, rect.Height))
+                If radius <= 0.0F OrElse rect.Width <= 0.0F OrElse rect.Height <= 0.0F Then
+                    p.AddRectangle(rect)
+                    p.CloseFigure()
+                    Return p
+                End If
+                p.AddArc(rect.Left, rect.Top, d, d, 180.0F, 90.0F)
+                p.AddArc(rect.Right - d, rect.Top, d, d, 270.0F, 90.0F)
+                p.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0.0F, 90.0F)
+                p.AddArc(rect.Left, rect.Bottom - d, d, d, 90.0F, 90.0F)
+                p.CloseFigure()
+                Return p
+            End Function
+
+            Dim captionRadius As Single = 8.0F
+
+            Dim updateCaptionRegion As Action =
+            Sub()
+                If confirmButtonDisabledCaption.Width <= 1 OrElse confirmButtonDisabledCaption.Height <= 1 Then Return
+                Dim clipRect As New RectangleF(0.0F, 0.0F, CSng(confirmButtonDisabledCaption.Width), CSng(confirmButtonDisabledCaption.Height))
+                Using path As Drawing2D.GraphicsPath = buildDisabledCaptionPath(clipRect, captionRadius + 1.0F)
+                    Dim oldRegion = confirmButtonDisabledCaption.Region
+                    confirmButtonDisabledCaption.Region = New Region(path)
+                    If oldRegion IsNot Nothing Then oldRegion.Dispose()
+                End Using
+            End Sub
+
+            AddHandler confirmButtonDisabledCaption.SizeChanged,
+            Sub(sender, e)
+                updateCaptionRegion()
+                confirmButtonDisabledCaption.Invalidate()
+            End Sub
+
+            AddHandler confirmButtonDisabledCaption.VisibleChanged,
+            Sub(sender, e)
+                If confirmButtonDisabledCaption.Visible Then
+                    updateCaptionRegion()
+                    confirmButtonDisabledCaption.Invalidate()
+                End If
+            End Sub
+
+            AddHandler confirmButtonDisabledCaption.Paint,
+            Sub(sender, e)
+                If confirmButtonDisabledCaption.ClientSize.Width <= 2 OrElse confirmButtonDisabledCaption.ClientSize.Height <= 2 Then Return
+
+                Dim g As Graphics = e.Graphics
+                g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+                g.PixelOffsetMode = Drawing2D.PixelOffsetMode.HighQuality
+                g.CompositingQuality = Drawing2D.CompositingQuality.HighQuality
+                g.InterpolationMode = Drawing2D.InterpolationMode.HighQualityBicubic
+
+                Dim hostBg As Color = Color.White
+                If confirmButton.Parent IsNot Nothing AndAlso confirmButton.Parent.BackColor <> Color.Transparent Then
+                    hostBg = confirmButton.Parent.BackColor
+                End If
+                g.Clear(hostBg)
+
+                Dim baseFill As Color = If(confirmButtonDisabledCaption.BackColor <> Color.Transparent, confirmButtonDisabledCaption.BackColor, darkGreen)
+                Dim mutedFill As Color = Color.FromArgb(
+                    Math.Min(255, (baseFill.R + 255) \ 2),
+                    Math.Min(255, (baseFill.G + 255) \ 2),
+                    Math.Min(255, (baseFill.B + 255) \ 2)
+                )
+                Dim rimColor As Color = Color.FromArgb(148, 194, 170)
+
+                Dim drawRect As New RectangleF(1.5F, 1.5F, confirmButtonDisabledCaption.ClientSize.Width - 3.0F, confirmButtonDisabledCaption.ClientSize.Height - 3.0F)
+                Dim safeRadius As Single = Math.Min(captionRadius, Math.Min(drawRect.Width, drawRect.Height) / 2.0F)
+
+                Using fillPath As Drawing2D.GraphicsPath = buildDisabledCaptionPath(drawRect, safeRadius),
+                      brush As New SolidBrush(mutedFill),
+                      rimPen As New Pen(rimColor, 1.25F)
+                    rimPen.LineJoin = Drawing2D.LineJoin.Round
+                    rimPen.StartCap = Drawing2D.LineCap.Round
+                    rimPen.EndCap = Drawing2D.LineCap.Round
+                    g.FillPath(brush, fillPath)
+                    g.DrawPath(rimPen, fillPath)
+                End Using
+
+                TextRenderer.DrawText(
+                    g,
+                    confirmButtonDisabledCaption.Text,
+                    confirmButtonDisabledCaption.Font,
+                    Rectangle.Round(drawRect),
+                    confirmButtonDisabledCaption.ForeColor,
+                    TextFormatFlags.HorizontalCenter Or TextFormatFlags.VerticalCenter Or TextFormatFlags.SingleLine Or TextFormatFlags.EndEllipsis
+                )
+            End Sub
+
+            If confirmButton.Parent IsNot Nothing Then
+                confirmButton.Parent.Controls.Add(confirmButtonDisabledCaption)
+            Else
+                paymentCard.Controls.Add(confirmButtonDisabledCaption)
+            End If
+
             AddHandler confirmButtonDisabledCaption.Click,
-                Sub(sender, e)
-                    If confirmButton.Enabled Then confirmButton.PerformClick()
-                End Sub
+            Sub(sender, e)
+                If confirmButton.Enabled Then confirmButton.PerformClick()
+            End Sub
             AddHandler confirmButton.LocationChanged, Sub(sender, e) PositionConfirmButtonDisabledCaption()
             AddHandler confirmButton.SizeChanged, Sub(sender, e) PositionConfirmButtonDisabledCaption()
         End If
+
         confirmButton.Enabled = canConfirm
         confirmButton.BackColor = darkGreen
         confirmButton.ForeColor = Color.White
@@ -3262,12 +4442,23 @@ Public Class Staff
         confirmButton.Text = confirmButtonCaptionText
         confirmButtonDisabledCaption.Visible = Not canConfirm
         PositionConfirmButtonDisabledCaption()
+        confirmButton.Invalidate()
+        If confirmButtonDisabledCaption.Visible Then confirmButtonDisabledCaption.Invalidate()
     End Sub
 
     Private Sub PositionConfirmButtonDisabledCaption()
         If confirmButtonDisabledCaption Is Nothing OrElse confirmButton Is Nothing Then Return
+        If confirmButtonDisabledCaption.Parent IsNot confirmButton.Parent AndAlso confirmButton.Parent IsNot Nothing Then
+            confirmButtonDisabledCaption.Parent?.Controls.Remove(confirmButtonDisabledCaption)
+            confirmButton.Parent.Controls.Add(confirmButtonDisabledCaption)
+        End If
         confirmButtonDisabledCaption.Bounds = confirmButton.Bounds
-        confirmButtonDisabledCaption.BringToFront()
+        If confirmButtonDisabledCaption.Visible Then
+            confirmButtonDisabledCaption.BringToFront()
+        Else
+            confirmButtonDisabledCaption.SendToBack()
+            confirmButton.BringToFront()
+        End If
     End Sub
 
     Private Function CheckoutDiscountRate() As Decimal
@@ -3322,74 +4513,74 @@ Public Class Staff
 
     Private Function ConfirmCancelTransaction() As Boolean
         Using dialog As New Form With {
-            .Text = "Cancel Transaction",
-            .StartPosition = FormStartPosition.CenterParent,
-            .FormBorderStyle = FormBorderStyle.None,
-            .ControlBox = False,
-            .ClientSize = New Size(430, 260),
-            .MinimizeBox = False,
-            .MaximizeBox = False,
-            .ShowInTaskbar = False,
-            .BackColor = Color.White,
-            .Font = New Font("Segoe UI", 9.0F)
-        }
+        .Text = "Cancel Transaction",
+        .StartPosition = FormStartPosition.CenterParent,
+        .FormBorderStyle = FormBorderStyle.None,
+        .ControlBox = False,
+        .ClientSize = New Size(430, 260),
+        .MinimizeBox = False,
+        .MaximizeBox = False,
+        .ShowInTaskbar = False,
+        .BackColor = Color.White,
+        .Font = New Font("Segoe UI", 9.0F)
+    }
             AddHandler dialog.Paint,
-                Sub(s, e)
-                    If dialog.ClientSize.Width < 2 OrElse dialog.ClientSize.Height < 2 Then Return
-                    Using borderPen As New Pen(Color.FromArgb(40, 55, 48), 1.5F)
-                        e.Graphics.DrawRectangle(borderPen, 0, 0, dialog.ClientSize.Width - 1, dialog.ClientSize.Height - 1)
-                    End Using
-                End Sub
+            Sub(s, e)
+                If dialog.ClientSize.Width < 2 OrElse dialog.ClientSize.Height < 2 Then Return
+                Using borderPen As New Pen(Color.FromArgb(40, 55, 48), 1.5F)
+                    e.Graphics.DrawRectangle(borderPen, 0, 0, dialog.ClientSize.Width - 1, dialog.ClientSize.Height - 1)
+                End Using
+            End Sub
 
             ' Header
             Dim header As New Panel With {.Dock = DockStyle.Top, .Height = 74, .BackColor = Color.White}
             header.Controls.Add(New Label With {
-                .Text = "Cancel Transaction",
-                .AutoSize = True,
-                .Font = New Font("Segoe UI", 14.0F, FontStyle.Bold),
-                .ForeColor = darkGreen,
-                .Location = New Point(22, 14)
-            })
+            .Text = "Cancel Transaction",
+            .AutoSize = True,
+            .Font = New Font("Segoe UI", 14.0F, FontStyle.Bold),
+            .ForeColor = darkGreen,
+            .Location = New Point(22, 14)
+        })
             header.Controls.Add(New Label With {
-                .Text = "Confirm before discarding the current order",
-                .AutoSize = True,
-                .Font = New Font("Segoe UI", 8.5F),
-                .ForeColor = Color.Gray,
-                .Location = New Point(23, 44)
-            })
+            .Text = "Confirm before discarding the current order",
+            .AutoSize = True,
+            .Font = New Font("Segoe UI", 8.5F),
+            .ForeColor = Color.Gray,
+            .Location = New Point(23, 44)
+        })
             header.Controls.Add(New Panel With {
-                .Dock = DockStyle.Bottom,
-                .Height = 1,
-                .BackColor = Color.FromArgb(230, 236, 232)
-            })
+            .Dock = DockStyle.Bottom,
+            .Height = 1,
+            .BackColor = Color.FromArgb(230, 236, 232)
+        })
 
             ' Body
             Dim body As New Panel With {.Dock = DockStyle.Fill, .BackColor = Color.White}
             Dim itemCount = cart.Sum(Function(item) item.Quantity)
             Dim callout As New Panel With {
-                .Location = New Point(22, 18),
-                .Size = New Size(386, 86),
-                .BackColor = Color.FromArgb(253, 244, 244),
-                .BorderStyle = BorderStyle.FixedSingle
-            }
+            .Location = New Point(22, 18),
+            .Size = New Size(386, 86),
+            .BackColor = Color.FromArgb(253, 244, 244),
+            .BorderStyle = BorderStyle.FixedSingle
+        }
             Dim warnBadge As New Label With {
-                .Text = "!",
-                .Size = New Size(34, 34),
-                .Location = New Point(14, 26),
-                .BackColor = Color.FromArgb(245, 214, 214),
-                .ForeColor = Color.FromArgb(180, 45, 45),
-                .Font = New Font("Segoe UI", 13.0F, FontStyle.Bold),
-                .TextAlign = ContentAlignment.MiddleCenter
-            }
+            .Text = "!",
+            .Size = New Size(34, 34),
+            .Location = New Point(14, 26),
+            .BackColor = Color.FromArgb(245, 214, 214),
+            .ForeColor = Color.FromArgb(180, 45, 45),
+            .Font = New Font("Segoe UI", 13.0F, FontStyle.Bold),
+            .TextAlign = ContentAlignment.MiddleCenter
+        }
             ApplyStaffRoundedCorners(warnBadge, 17)
             Dim promptText As New Label With {
-                .Text = "Are you sure you want to cancel this transaction?" & Environment.NewLine &
-                        "All " & itemCount.ToString(CultureInfo.InvariantCulture) & " cart item(s) and entered customer details will be cleared.",
-                .Location = New Point(60, 14),
-                .Size = New Size(314, 60),
-                .Font = New Font("Segoe UI", 9.0F),
-                .ForeColor = Color.FromArgb(60, 40, 40)
-            }
+            .Text = "Are you sure you want to cancel this transaction?" & Environment.NewLine &
+                    "All " & itemCount.ToString(CultureInfo.InvariantCulture) & " cart item(s) and entered customer details will be cleared.",
+            .Location = New Point(60, 14),
+            .Size = New Size(314, 60),
+            .Font = New Font("Segoe UI", 9.0F),
+            .ForeColor = Color.FromArgb(60, 40, 40)
+        }
             callout.Controls.Add(warnBadge)
             callout.Controls.Add(promptText)
             body.Controls.Add(callout)
@@ -3397,48 +4588,185 @@ Public Class Staff
             ' Footer
             Dim footer As New Panel With {.Dock = DockStyle.Bottom, .Height = 62, .BackColor = Color.White}
             footer.Controls.Add(New Panel With {
-                .Dock = DockStyle.Top,
-                .Height = 1,
-                .BackColor = Color.FromArgb(230, 236, 232)
-            })
+            .Dock = DockStyle.Top,
+            .Height = 1,
+            .BackColor = Color.FromArgb(230, 236, 232)
+        })
 
             Dim actions As New FlowLayoutPanel With {
-                .Dock = DockStyle.Fill,
-                .FlowDirection = FlowDirection.RightToLeft,
-                .WrapContents = False,
-                .Padding = New Padding(0, 12, 20, 0)
-            }
+            .Dock = DockStyle.Fill,
+            .FlowDirection = FlowDirection.RightToLeft,
+            .WrapContents = False,
+            .Padding = New Padding(0, 12, 20, 0),
+            .BackColor = Color.White
+        }
+
+            Dim buildCancelModalPath As Func(Of RectangleF, Single, Drawing2D.GraphicsPath) =
+            Function(rect As RectangleF, radius As Single) As Drawing2D.GraphicsPath
+                Dim p As New Drawing2D.GraphicsPath()
+                Dim d As Single = Math.Max(1.0F, radius * 2.0F)
+                d = Math.Min(d, Math.Min(rect.Width, rect.Height))
+                If radius <= 0.0F OrElse rect.Width <= 0.0F OrElse rect.Height <= 0.0F Then
+                    p.AddRectangle(rect)
+                    p.CloseFigure()
+                    Return p
+                End If
+                p.AddArc(rect.Left, rect.Top, d, d, 180.0F, 90.0F)
+                p.AddArc(rect.Right - d, rect.Top, d, d, 270.0F, 90.0F)
+                p.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0.0F, 90.0F)
+                p.AddArc(rect.Left, rect.Bottom - d, d, d, 90.0F, 90.0F)
+                p.CloseFigure()
+                Return p
+            End Function
+
+            Dim attachSmoothCancelModalBtn As Action(Of Button, Boolean) =
+            Sub(btn As Button, isDestructive As Boolean)
+                btn.FlatStyle = FlatStyle.Flat
+                btn.FlatAppearance.BorderSize = 0
+                btn.FlatAppearance.MouseOverBackColor = Color.Transparent
+                btn.FlatAppearance.MouseDownBackColor = Color.Transparent
+                btn.UseVisualStyleBackColor = False
+                btn.Cursor = Cursors.Hand
+
+                Try
+                    Dim btnProp = GetType(Control).GetProperty("DoubleBuffered", Reflection.BindingFlags.Instance Or Reflection.BindingFlags.NonPublic)
+                    If btnProp IsNot Nothing Then btnProp.SetValue(btn, True, Nothing)
+                Catch
+                End Try
+
+                Dim isHovered As Boolean = False
+                Dim isPressed As Boolean = False
+                Dim btnRadius As Single = 8.0F
+
+                Dim updateModalBtnRegion As Action =
+                    Sub()
+                        If btn.Width <= 1 OrElse btn.Height <= 1 Then Return
+                        Dim clipRect As New RectangleF(0.0F, 0.0F, CSng(btn.Width), CSng(btn.Height))
+                        Using path As Drawing2D.GraphicsPath = buildCancelModalPath(clipRect, btnRadius + 1.0F)
+                            Dim oldRegion = btn.Region
+                            btn.Region = New Region(path)
+                            If oldRegion IsNot Nothing Then oldRegion.Dispose()
+                        End Using
+                    End Sub
+
+                updateModalBtnRegion()
+
+                AddHandler btn.HandleCreated,
+                    Sub()
+                        updateModalBtnRegion()
+                        btn.Invalidate()
+                    End Sub
+
+                AddHandler btn.Resize,
+                    Sub()
+                        updateModalBtnRegion()
+                        btn.Invalidate()
+                    End Sub
+
+                AddHandler btn.MouseEnter,
+                    Sub()
+                        isHovered = True
+                        btn.Invalidate()
+                    End Sub
+
+                AddHandler btn.MouseLeave,
+                    Sub()
+                        isHovered = False
+                        isPressed = False
+                        btn.Invalidate()
+                    End Sub
+
+                AddHandler btn.MouseDown,
+                    Sub(sender, e)
+                        If e.Button = MouseButtons.Left Then
+                            isPressed = True
+                            btn.Invalidate()
+                        End If
+                    End Sub
+
+                AddHandler btn.MouseUp,
+                    Sub()
+                        isPressed = False
+                        btn.Invalidate()
+                    End Sub
+
+                AddHandler btn.Paint,
+                    Sub(sender, e)
+                        If btn.ClientSize.Width <= 2 OrElse btn.ClientSize.Height <= 2 Then Return
+
+                        Dim g As Graphics = e.Graphics
+                        g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+                        g.PixelOffsetMode = Drawing2D.PixelOffsetMode.HighQuality
+                        g.CompositingQuality = Drawing2D.CompositingQuality.HighQuality
+                        g.InterpolationMode = Drawing2D.InterpolationMode.HighQualityBicubic
+
+                        Dim hostBg As Color = If(actions.BackColor <> Color.Transparent, actions.BackColor, footer.BackColor)
+                        g.Clear(hostBg)
+
+                        Dim fillColor As Color
+                        Dim rimColor As Color
+                        Dim textColor As Color
+
+                        If isDestructive Then
+                            fillColor = If(isPressed OrElse isHovered, Color.FromArgb(160, 35, 35), Color.FromArgb(185, 45, 45))
+                            rimColor = Color.FromArgb(214, 86, 86)
+                            textColor = Color.White
+                        Else
+                            fillColor = If(isPressed OrElse isHovered, Color.FromArgb(244, 248, 246), Color.White)
+                            rimColor = Color.FromArgb(195, 205, 200)
+                            textColor = Color.FromArgb(55, 65, 60)
+                        End If
+
+                        Dim drawRect As New RectangleF(1.5F, 1.5F, btn.ClientSize.Width - 3.0F, btn.ClientSize.Height - 3.0F)
+                        Dim safeRadius As Single = Math.Min(btnRadius, Math.Min(drawRect.Width, drawRect.Height) / 2.0F)
+
+                        Using fillPath As Drawing2D.GraphicsPath = buildCancelModalPath(drawRect, safeRadius),
+                              brush As New SolidBrush(fillColor),
+                              rimPen As New Pen(rimColor, 1.25F)
+                            rimPen.LineJoin = Drawing2D.LineJoin.Round
+                            rimPen.StartCap = Drawing2D.LineCap.Round
+                            rimPen.EndCap = Drawing2D.LineCap.Round
+                            g.FillPath(brush, fillPath)
+                            g.DrawPath(rimPen, fillPath)
+                        End Using
+
+                        TextRenderer.DrawText(
+                            g,
+                            btn.Text,
+                            btn.Font,
+                            Rectangle.Round(drawRect),
+                            textColor,
+                            TextFormatFlags.HorizontalCenter Or TextFormatFlags.VerticalCenter Or TextFormatFlags.SingleLine Or TextFormatFlags.EndEllipsis
+                        )
+                    End Sub
+            End Sub
 
             Dim confirmCancelBtn As New Button With {
-                .Text = "Cancel Transaction",
-                .Size = New Size(146, 36),
-                .BackColor = Color.FromArgb(185, 45, 45),
-                .ForeColor = Color.White,
-                .FlatStyle = FlatStyle.Flat,
-                .Font = New Font("Segoe UI", 9.0F, FontStyle.Bold),
-                .Cursor = Cursors.Hand,
-                .DialogResult = DialogResult.Yes,
-                .UseVisualStyleBackColor = False
-            }
-            confirmCancelBtn.FlatAppearance.BorderSize = 0
-            confirmCancelBtn.FlatAppearance.MouseOverBackColor = Color.FromArgb(160, 35, 35)
-            AddHandler confirmCancelBtn.Resize, Sub(s, e) ApplyStaffRoundedCorners(confirmCancelBtn, 8)
-            ApplyStaffRoundedCorners(confirmCancelBtn, 8)
+            .Text = "Cancel Transaction",
+            .Size = New Size(146, 36),
+            .BackColor = Color.FromArgb(185, 45, 45),
+            .ForeColor = Color.White,
+            .FlatStyle = FlatStyle.Flat,
+            .Font = New Font("Segoe UI", 9.0F, FontStyle.Bold),
+            .Cursor = Cursors.Hand,
+            .DialogResult = DialogResult.Yes,
+            .UseVisualStyleBackColor = False
+        }
+            attachSmoothCancelModalBtn(confirmCancelBtn, True)
 
             Dim keepBtn As New Button With {
-                .Text = "Keep Order",
-                .Size = New Size(106, 36),
-                .BackColor = Color.White,
-                .ForeColor = Color.FromArgb(55, 65, 60),
-                .FlatStyle = FlatStyle.Flat,
-                .Font = New Font("Segoe UI", 9.0F),
-                .Cursor = Cursors.Hand,
-                .DialogResult = DialogResult.No,
-                .UseVisualStyleBackColor = False,
-                .Margin = New Padding(0, 0, 8, 0)
-            }
-            keepBtn.FlatAppearance.BorderColor = Color.FromArgb(195, 205, 200)
-            keepBtn.FlatAppearance.BorderSize = 1
+            .Text = "Keep Order",
+            .Size = New Size(106, 36),
+            .BackColor = Color.White,
+            .ForeColor = Color.FromArgb(55, 65, 60),
+            .FlatStyle = FlatStyle.Flat,
+            .Font = New Font("Segoe UI", 9.0F),
+            .Cursor = Cursors.Hand,
+            .DialogResult = DialogResult.No,
+            .UseVisualStyleBackColor = False,
+            .Margin = New Padding(0, 0, 8, 0)
+        }
+            attachSmoothCancelModalBtn(keepBtn, False)
 
             actions.Controls.Add(confirmCancelBtn)
             actions.Controls.Add(keepBtn)

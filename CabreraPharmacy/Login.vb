@@ -28,6 +28,173 @@ Public Class Login
         End Try
     End Sub
 
+    Private Sub ApplySmoothLoginButtonStyle()
+        If LoginBtn Is Nothing Then Return
+
+        LoginBtn.FlatStyle = FlatStyle.Flat
+        LoginBtn.UseVisualStyleBackColor = False
+        LoginBtn.Cursor = Cursors.Hand
+        LoginBtn.FlatAppearance.BorderSize = 0
+        LoginBtn.FlatAppearance.MouseOverBackColor = Color.Transparent
+        LoginBtn.FlatAppearance.MouseDownBackColor = Color.Transparent
+
+        Try
+            Dim btnProp = GetType(Control).GetProperty("DoubleBuffered", Reflection.BindingFlags.Instance Or Reflection.BindingFlags.NonPublic)
+            If btnProp IsNot Nothing Then btnProp.SetValue(LoginBtn, True, Nothing)
+        Catch
+        End Try
+
+        Dim buildLoginBtnPath As Func(Of RectangleF, Single, Drawing2D.GraphicsPath) =
+        Function(rect As RectangleF, radius As Single) As Drawing2D.GraphicsPath
+            Dim p As New Drawing2D.GraphicsPath()
+            Dim d As Single = Math.Max(1.0F, radius * 2.0F)
+            d = Math.Min(d, Math.Min(rect.Width, rect.Height))
+            If radius <= 0.0F OrElse rect.Width <= 0.0F OrElse rect.Height <= 0.0F Then
+                p.AddRectangle(rect)
+                p.CloseFigure()
+                Return p
+            End If
+            p.AddArc(rect.Left, rect.Top, d, d, 180.0F, 90.0F)
+            p.AddArc(rect.Right - d, rect.Top, d, d, 270.0F, 90.0F)
+            p.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0.0F, 90.0F)
+            p.AddArc(rect.Left, rect.Bottom - d, d, d, 90.0F, 90.0F)
+            p.CloseFigure()
+            Return p
+        End Function
+
+        Dim loginBtnRadius As Single = 10.0F
+
+        Dim updateLoginBtnRegion As Action =
+        Sub()
+            If LoginBtn.Width <= 1 OrElse LoginBtn.Height <= 1 Then Return
+            Dim clipRect As New RectangleF(0.0F, 0.0F, CSng(LoginBtn.Width), CSng(LoginBtn.Height))
+            Using path As Drawing2D.GraphicsPath = buildLoginBtnPath(clipRect, loginBtnRadius + 1.0F)
+                Dim oldRegion = LoginBtn.Region
+                LoginBtn.Region = New Region(path)
+                If oldRegion IsNot Nothing Then oldRegion.Dispose()
+            End Using
+        End Sub
+
+        updateLoginBtnRegion()
+
+        If LoginBtn.AccessibleDescription <> "SmoothLoginRoundedButton" Then
+            LoginBtn.AccessibleDescription = "SmoothLoginRoundedButton"
+
+            Dim isHovered As Boolean = False
+            Dim isPressed As Boolean = False
+
+            AddHandler LoginBtn.HandleCreated,
+            Sub(sender, e)
+                updateLoginBtnRegion()
+                LoginBtn.Invalidate()
+            End Sub
+
+            AddHandler LoginBtn.Resize,
+            Sub(sender, e)
+                updateLoginBtnRegion()
+                LoginBtn.Invalidate()
+            End Sub
+
+            AddHandler LoginBtn.EnabledChanged,
+            Sub(sender, e)
+                If Not LoginBtn.Enabled Then
+                    isHovered = False
+                    isPressed = False
+                End If
+                LoginBtn.Invalidate()
+            End Sub
+
+            AddHandler LoginBtn.MouseEnter,
+            Sub(sender, e)
+                If Not LoginBtn.Enabled Then Return
+                isHovered = True
+                LoginBtn.Invalidate()
+            End Sub
+
+            AddHandler LoginBtn.MouseLeave,
+            Sub(sender, e)
+                isHovered = False
+                isPressed = False
+                LoginBtn.Invalidate()
+            End Sub
+
+            AddHandler LoginBtn.MouseDown,
+            Sub(sender, e)
+                If LoginBtn.Enabled AndAlso e.Button = MouseButtons.Left Then
+                    isPressed = True
+                    LoginBtn.Invalidate()
+                End If
+            End Sub
+
+            AddHandler LoginBtn.MouseUp,
+            Sub(sender, e)
+                isPressed = False
+                LoginBtn.Invalidate()
+            End Sub
+
+            AddHandler LoginBtn.Paint,
+            Sub(sender, e)
+                If LoginBtn.ClientSize.Width <= 2 OrElse LoginBtn.ClientSize.Height <= 2 Then Return
+
+                Dim g As Graphics = e.Graphics
+                g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+                g.PixelOffsetMode = Drawing2D.PixelOffsetMode.HighQuality
+                g.CompositingQuality = Drawing2D.CompositingQuality.HighQuality
+                g.InterpolationMode = Drawing2D.InterpolationMode.HighQualityBicubic
+
+                Dim hostBg As Color = Me.BackColor
+                If LoginBtn.Parent IsNot Nothing AndAlso LoginBtn.Parent.BackColor <> Color.Transparent Then
+                    hostBg = LoginBtn.Parent.BackColor
+                End If
+                g.Clear(hostBg)
+
+                Dim baseFill As Color = If(LoginBtn.BackColor <> Color.Transparent, LoginBtn.BackColor, Color.FromArgb(20, 100, 60))
+                Dim fillColor As Color
+                If Not LoginBtn.Enabled Then
+                    fillColor = Color.FromArgb(
+                        Math.Min(255, (baseFill.R + 255) \ 2),
+                        Math.Min(255, (baseFill.G + 255) \ 2),
+                        Math.Min(255, (baseFill.B + 255) \ 2)
+                    )
+                ElseIf isPressed Then
+                    fillColor = Color.FromArgb(
+                        Math.Max(0, baseFill.R - 18),
+                        Math.Max(0, baseFill.G - 22),
+                        Math.Max(0, baseFill.B - 14)
+                    )
+                ElseIf isHovered Then
+                    fillColor = Color.FromArgb(
+                        Math.Min(255, baseFill.R + 12),
+                        Math.Min(255, baseFill.G + 24),
+                        Math.Min(255, baseFill.B + 16)
+                    )
+                Else
+                    fillColor = baseFill
+                End If
+
+                Dim drawRect As New RectangleF(1.0F, 1.0F, LoginBtn.ClientSize.Width - 2.0F, LoginBtn.ClientSize.Height - 2.0F)
+                Dim safeRadius As Single = Math.Min(loginBtnRadius, Math.Min(drawRect.Width, drawRect.Height) / 2.0F)
+
+                Using fillPath As Drawing2D.GraphicsPath = buildLoginBtnPath(drawRect, safeRadius),
+                      brush As New SolidBrush(fillColor)
+                    g.FillPath(brush, fillPath)
+                End Using
+
+                Dim textColor As Color = If(LoginBtn.ForeColor <> Color.Transparent, LoginBtn.ForeColor, Color.White)
+                TextRenderer.DrawText(
+                    g,
+                    LoginBtn.Text,
+                    LoginBtn.Font,
+                    Rectangle.Round(drawRect),
+                    textColor,
+                    TextFormatFlags.HorizontalCenter Or TextFormatFlags.VerticalCenter Or TextFormatFlags.SingleLine Or TextFormatFlags.EndEllipsis
+                )
+            End Sub
+        End If
+
+        LoginBtn.Invalidate()
+    End Sub
+
     Private Sub Login_KeyDown(sender As Object, e As KeyEventArgs) Handles MyBase.KeyDown
         If e.KeyCode = Keys.Enter Then
             e.SuppressKeyPress = True
@@ -44,6 +211,7 @@ Public Class Login
         Dim scale As Single = Math.Min(2.0F, Math.Max(1.0F, Math.Min(widthScale, heightScale)))
 
         NavBar.Scale(New SizeF(scale, scale))
+        ApplySmoothLoginButtonStyle()
         loginDesignScaled = True
         LayoutPasswordVisibilityIcons()
         CenterLoginDesign()
