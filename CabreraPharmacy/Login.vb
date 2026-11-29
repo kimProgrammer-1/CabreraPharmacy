@@ -20,7 +20,7 @@ Public Class Login
             picHide.Visible = False
             View.Visible = False
         Catch ex As Exception
-            MessageBox.Show(
+            ThemedMessageBox.Show(
                 "Unable to connect to the accounts database. " & ex.Message,
                 "Database unavailable",
                 MessageBoxButtons.OK,
@@ -298,7 +298,7 @@ Public Class Login
         Dim password = PasswordField.Text
 
         If String.IsNullOrWhiteSpace(username) AndAlso String.IsNullOrEmpty(password) Then
-            MessageBox.Show(
+            ThemedMessageBox.Show(
                 "Username and password are required.",
                 "Login",
                 MessageBoxButtons.OK,
@@ -307,13 +307,13 @@ Public Class Login
         End If
 
         If String.IsNullOrWhiteSpace(username) Then
-            MessageBox.Show("Username is required.", "Login", MessageBoxButtons.OK, MessageBoxIcon.Information)
+            ThemedMessageBox.Show("Username is required.", "Login", MessageBoxButtons.OK, MessageBoxIcon.Information)
             UsernameField.Focus()
             Return
         End If
 
         If String.IsNullOrEmpty(password) Then
-            MessageBox.Show("Password is required.", "Login", MessageBoxButtons.OK, MessageBoxIcon.Information)
+            ThemedMessageBox.Show("Password is required.", "Login", MessageBoxButtons.OK, MessageBoxIcon.Information)
             PasswordField.Focus()
             Return
         End If
@@ -342,20 +342,20 @@ Public Class Login
 
                     Using reader = command.ExecuteReader()
                         If Not reader.Read() Then
-                            MessageBox.Show("Username was not found.", "Login failed", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                            ThemedMessageBox.Show("Username was not found.", "Login failed", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                             UsernameField.Focus()
                             Return
                         End If
 
                         If Not VerifyPassword(password, reader.GetString("PasswordHash")) Then
-                            MessageBox.Show("Incorrect password.", "Login failed", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                            ThemedMessageBox.Show("Incorrect password.", "Login failed", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                             PasswordField.Clear()
                             PasswordField.Focus()
                             Return
                         End If
 
                         If Not reader.GetBoolean("IsActive") Then
-                            MessageBox.Show("This account is inactive. Please contact the Super Admin.", "Login failed", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                            ThemedMessageBox.Show("This account is inactive. Please contact the Super Admin.", "Login failed", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                             PasswordField.Clear()
                             PasswordField.Focus()
                             Return
@@ -383,7 +383,7 @@ Public Class Login
                     CompleteLogin(userId, username, fullName, staffInitials, role, New Staff())
 
                 Case Else
-                    MessageBox.Show(
+                    ThemedMessageBox.Show(
                         "This account has an unrecognized role.",
                         "Login failed",
                         MessageBoxButtons.OK,
@@ -394,7 +394,7 @@ Public Class Login
             End Select
 
         Catch ex As Exception
-            MessageBox.Show(
+            ThemedMessageBox.Show(
                 "Login could not be completed. " & ex.Message,
                 "Login error",
                 MessageBoxButtons.OK,

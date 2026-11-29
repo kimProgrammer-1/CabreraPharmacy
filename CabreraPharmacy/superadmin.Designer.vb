@@ -575,7 +575,7 @@ Partial Class SuperAdmin
         ' 
         ' pnlDashboard
         ' 
-        pnlDashboard.AutoScroll = True
+        pnlDashboard.AutoScroll = False
         pnlDashboard.BackColor = Color.FromArgb(245, 245, 245)
         pnlDashboard.Controls.Add(pnlHeaderDashboard)
         pnlDashboard.Controls.Add(dashboardDateLabel)

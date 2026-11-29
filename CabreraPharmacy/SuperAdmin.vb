@@ -719,7 +719,7 @@ Public Class SuperAdmin
         End Select
 
         If reportGrid.DataSource Is Nothing Then
-            MessageBox.Show("Load the report before printing.", "Print report", MessageBoxButtons.OK, MessageBoxIcon.Information)
+            ThemedMessageBox.Show("Load the report before printing.", "Print report", MessageBoxButtons.OK, MessageBoxIcon.Information)
             Return
         End If
 
@@ -813,7 +813,7 @@ Public Class SuperAdmin
         Try
             Dim rows = TryCast(retailDataGrid.DataSource, DataTable)
             If rows Is Nothing Then
-                MessageBox.Show("Load the report before printing.", "Print report", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                ThemedMessageBox.Show("Load the report before printing.", "Print report", MessageBoxButtons.OK, MessageBoxIcon.Information)
                 Return
             End If
 
@@ -907,7 +907,7 @@ Public Class SuperAdmin
             Staff.CreateReportPdf(outputPath, lines)
             Process.Start(New ProcessStartInfo(outputPath) With {.UseShellExecute = True})
         Catch ex As Exception
-            MessageBox.Show("Unable to create or open the sales report PDF. " & ex.Message, "Sales Report", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Unable to create or open the sales report PDF. " & ex.Message, "Sales Report", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
@@ -989,17 +989,18 @@ Public Class SuperAdmin
         Dim rightMargin = 20
         Dim summaryHeight = 118
         Dim rowGap = 12
-        Dim chartHeight = Math.Max(220, CInt(pnlDashboard.ClientSize.Height * 0.3))
-        Dim bottomHeight = Math.Max(155, CInt(pnlDashboard.ClientSize.Height * 0.18))
         Dim availableWidth = Math.Max(1, pnlDashboard.ClientSize.Width - left - rightMargin)
         Dim secondCardsTop = firstCardsTop + summaryHeight + rowGap
         Dim chartTop = secondCardsTop + summaryHeight + 12
+        Dim panelHeightBudget = Math.Max(1, pnlDashboard.ClientSize.Height - chartTop - 12 - 20)
+        Dim preferredChartHeight = Math.Max(220, CInt(pnlDashboard.ClientSize.Height * 0.3))
+        Dim chartHeight = Math.Max(1, Math.Min(preferredChartHeight, CInt(panelHeightBudget * 0.58)))
+        Dim bottomHeight = Math.Max(1, panelHeightBudget - chartHeight)
         Dim bottomTop = chartTop + chartHeight + rowGap
-        Dim requiredHeight = bottomTop + bottomHeight + 20
-        pnlDashboard.AutoScroll = pnlDashboard.ClientSize.Height < requiredHeight
         TableLayoutPanel1.Visible = True
         TableLayoutPanel2.Visible = True
-        pnlDashboard.AutoScrollMinSize = If(pnlDashboard.AutoScroll, New Size(availableWidth, requiredHeight), Size.Empty)
+        pnlDashboard.AutoScroll = False
+        pnlDashboard.AutoScrollMinSize = Size.Empty
         dashboardDateLabel.SetBounds(left + cardInset, dateTop, 244, 28)
         ApplyDashboardRoundedCorners(dashboardDateLabel, 10)
         TableLayoutPanel1.SetBounds(left, firstCardsTop, availableWidth, summaryHeight)
@@ -2673,7 +2674,7 @@ Public Class SuperAdmin
 
             AddHandler btnSave.Click, Sub(s, ev)
                                           If numAmount.Value <= 0 Then
-                                              MessageBox.Show("Please enter an amount greater than 0.", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                                              ThemedMessageBox.Show("Please enter an amount greater than 0.", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                                               numAmount.Focus()
                                               Return
                                           End If
@@ -2689,6 +2690,7 @@ Public Class SuperAdmin
             modal.AcceptButton = btnSave
             modal.CancelButton = btnCancel
 
+            ThemedDialogStyler.Apply(modal)
             If modal.ShowDialog(Me) = DialogResult.OK Then
                 LoadSalesDashboardStats()
             End If
@@ -2734,7 +2736,7 @@ Public Class SuperAdmin
             Staff.CreateReportPdf(outputPath, lines)
             Process.Start(New ProcessStartInfo(outputPath) With {.UseShellExecute = True})
         Catch ex As Exception
-            MessageBox.Show("Unable to export PDF report: " & ex.Message, "Print Report", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Unable to export PDF report: " & ex.Message, "Print Report", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
@@ -2808,7 +2810,7 @@ Public Class SuperAdmin
 
             ShowReportPanel(reportPanel)
         Catch ex As Exception
-            MessageBox.Show("Could not load sales report. " & ex.Message, "Sales reports", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not load sales report. " & ex.Message, "Sales reports", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Function
 
@@ -3252,7 +3254,7 @@ Public Class SuperAdmin
         Try
             Dim details = New SalesRepository().GetSaleReceiptDetails(saleId)
             If details.Rows.Count = 0 Then
-                MessageBox.Show("The transaction details could not be found.", "Transaction Details", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                ThemedMessageBox.Show("The transaction details could not be found.", "Transaction Details", MessageBoxButtons.OK, MessageBoxIcon.Information)
                 Return
             End If
 
@@ -3430,7 +3432,7 @@ Public Class SuperAdmin
                             Dim path = Staff.CreateReceiptPdf(receiptNumber, saleDate, receiptLines)
                             Process.Start(New ProcessStartInfo(path) With {.UseShellExecute = True})
                         Catch ex As Exception
-                            MessageBox.Show("Unable to create or open the receipt PDF. " & ex.Message, "Print Receipt", MessageBoxButtons.OK, MessageBoxIcon.Error)
+                            ThemedMessageBox.Show("Unable to create or open the receipt PDF. " & ex.Message, "Print Receipt", MessageBoxButtons.OK, MessageBoxIcon.Error)
                         End Try
                     End Sub
                 footer.Controls.Add(printButton)
@@ -3439,10 +3441,11 @@ Public Class SuperAdmin
                 dialog.Controls.Add(footer)
                 dialog.Controls.Add(header)
                 dialog.AcceptButton = closeButton
+                ThemedDialogStyler.Apply(dialog)
                 dialog.ShowDialog(Me)
             End Using
         Catch ex As Exception
-            MessageBox.Show("Could not load transaction details. " & ex.Message, "Transaction Details", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not load transaction details. " & ex.Message, "Transaction Details", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
@@ -3594,7 +3597,7 @@ Public Class SuperAdmin
             TextBox6.Text = "P " & summary.WholesaleSales.ToString("N2")
             transactionsWholesale.Text = summary.WholesaleTransactions.ToString() & " Transactions"
         Catch ex As Exception
-            MessageBox.Show("Could not load sales totals. " & ex.Message, "Sales dashboard", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not load sales totals. " & ex.Message, "Sales dashboard", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
 
         Try
@@ -3652,7 +3655,7 @@ Public Class SuperAdmin
             quickOverviewExpiryValue.Text = nearExpiryCount.ToString(CultureInfo.CurrentCulture) & " products"
             quickOverviewTransactionsValue.Text = dashboardTodayTransactions.ToString(CultureInfo.CurrentCulture)
         Catch ex As Exception
-            MessageBox.Show("Could not load inventory totals. " & ex.Message, "Inventory dashboard", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not load inventory totals. " & ex.Message, "Inventory dashboard", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
 
         Panel12.Invalidate()
@@ -3708,7 +3711,7 @@ Public Class SuperAdmin
                 UpdateAccountSummaries()
             End Using
         Catch ex As Exception
-            MessageBox.Show("Could not load accounts. " & ex.Message, "Account management", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not load accounts. " & ex.Message, "Account management", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
@@ -4478,13 +4481,13 @@ Public Class SuperAdmin
                         Try
                             Dim info As New FileInfo(openDialog.FileName)
                             If info.Length > 5 * 1024 * 1024 Then
-                                MessageBox.Show("Please select an image smaller than 5 MB.", "Employee Photo", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                                ThemedMessageBox.Show("Please select an image smaller than 5 MB.", "Employee Photo", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                                 Return
                             End If
                             Dim bytes = File.ReadAllBytes(openDialog.FileName)
                             Dim testImg = BytesToImage(bytes)
                             If testImg Is Nothing Then
-                                MessageBox.Show("The selected file is not a valid image.", "Employee Photo", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                                ThemedMessageBox.Show("The selected file is not a valid image.", "Employee Photo", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                                 Return
                             End If
                             testImg.Dispose()
@@ -4492,7 +4495,7 @@ Public Class SuperAdmin
                             photoStatusLabel.Text = Path.GetFileName(openDialog.FileName)
                             refreshPhotoPreview()
                         Catch ex As Exception
-                            MessageBox.Show("Could not load photo. " & ex.Message, "Employee Photo", MessageBoxButtons.OK, MessageBoxIcon.Error)
+                            ThemedMessageBox.Show("Could not load photo. " & ex.Message, "Employee Photo", MessageBoxButtons.OK, MessageBoxIcon.Error)
                         End Try
                     End If
                 End Using
@@ -4590,7 +4593,6 @@ Public Class SuperAdmin
     hoverColor:=Color.FromArgb(28, 124, 78),
     downColor:=Color.FromArgb(16, 88, 54)
 )
-
         AddHandler saveButton.Click,
                 Sub()
                     Dim newFirst = firstNameBox.Text.Trim()
@@ -4606,22 +4608,22 @@ Public Class SuperAdmin
                     Dim newPin = pinBox.Text.Trim()
 
                     If String.IsNullOrWhiteSpace(newFirst) OrElse String.IsNullOrWhiteSpace(newLast) OrElse String.IsNullOrWhiteSpace(newUsername) OrElse String.IsNullOrWhiteSpace(newInitials) Then
-                        MessageBox.Show("Please complete all required (*) fields.", "Employee Management", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        ThemedMessageBox.Show("Please complete all required (*) fields.", "Employee Management", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                         Return
                     End If
                     If newPin.Length > 0 AndAlso (newPin.Length <> 4 OrElse Not newPin.All(AddressOf Char.IsDigit)) Then
-                        MessageBox.Show("Account PIN must be exactly 4 numeric digits.", "Employee Management", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        ThemedMessageBox.Show("Account PIN must be exactly 4 numeric digits.", "Employee Management", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                         pinBox.Focus()
                         Return
                     End If
                     If isNew Then
                         If Not IsPasswordStrong(passwordBox.Text) Then
-                            MessageBox.Show("Password does not meet all security requirements.", "Employee Management", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                            ThemedMessageBox.Show("Password does not meet all security requirements.", "Employee Management", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                             passwordBox.Focus()
                             Return
                         End If
                         If passwordBox.Text <> confirmPasswordBox.Text Then
-                            MessageBox.Show("Passwords do not match.", "Employee Management", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                            ThemedMessageBox.Show("Passwords do not match.", "Employee Management", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                             confirmPasswordBox.Focus()
                             Return
                         End If
@@ -4640,7 +4642,7 @@ Public Class SuperAdmin
                                       newPin.Length > 0 OrElse
                                       Not AreByteArraysEqual(account.ProfilePhoto, currentPhotoBytes)
                         If Not changed Then
-                            MessageBox.Show("No changes were made to this employee.", "Nothing to Save", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                            ThemedMessageBox.Show("No changes were made to this employee.", "Nothing to Save", MessageBoxButtons.OK, MessageBoxIcon.Information)
                             Return
                         End If
                     End If
@@ -4652,39 +4654,26 @@ Public Class SuperAdmin
                         LoadAccounts()
                         RefreshAllHeaderAvatars()
                     Catch ex As MySqlException When ex.Number = 1062
-                        MessageBox.Show("That username is already in use. Choose a different username.", "Duplicate Username", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        ThemedMessageBox.Show("That username is already in use. Choose a different username.", "Duplicate Username", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                     Catch ex As MySqlException
-                        MessageBox.Show("Could not save the employee. " & ex.Message, "Employee Management", MessageBoxButtons.OK, MessageBoxIcon.Error)
+                        ThemedMessageBox.Show("Could not save the employee. " & ex.Message, "Employee Management", MessageBoxButtons.OK, MessageBoxIcon.Error)
                     End Try
                 End Sub
 
         AddHandler dialog.FormClosed, Sub() photoPreview.Image?.Dispose()
 
         buttons.Controls.Add(saveButton)
-        buttons.Controls.Add(cancelButton)
+        buttons.Controls.Add(CancelButton)
         dialog.AcceptButton = saveButton
-        dialog.CancelButton = cancelButton
+        dialog.CancelButton = CancelButton
         dialog.Controls.Add(fields)
         dialog.Controls.Add(buttons)
         dialog.Controls.Add(dialogHeader)
+        ThemedDialogStyler.Apply(dialog)
         AddHandler dialog.Resize, Sub(sender, e) ApplySmoothRegion(dialog, 16)
         ApplySmoothRegion(dialog, 16)
-        Dim dimOverlay As New Form With {
-            .FormBorderStyle = FormBorderStyle.None,
-            .ShowInTaskbar = False,
-            .StartPosition = FormStartPosition.Manual,
-            .Bounds = Me.Bounds,
-            .BackColor = Color.Black,
-            .Opacity = 0.32
-        }
-        Try
-            dimOverlay.Show(Me)
-            dialog.StartPosition = FormStartPosition.CenterParent
-            dialog.ShowDialog(dimOverlay)
-        Finally
-            dimOverlay.Close()
-            dimOverlay.Dispose()
-        End Try
+        dialog.StartPosition = FormStartPosition.CenterParent
+        dialog.ShowDialog(Me)
     End Sub
 
     Private Sub ResetPassword(userId As Integer)
@@ -4711,7 +4700,7 @@ Public Class SuperAdmin
                 End Using
             End Using
         Catch ex As Exception
-            MessageBox.Show("Could not load employee account details. " & ex.Message, "Reset Password", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not load employee account details. " & ex.Message, "Reset Password", MessageBoxButtons.OK, MessageBoxIcon.Error)
             Return
         End Try
 
@@ -4789,17 +4778,17 @@ Public Class SuperAdmin
             AddHandler saveButton.Click,
                 Sub()
                     If String.IsNullOrWhiteSpace(passwordBox.Text) Then
-                        MessageBox.Show("Enter a new password before saving.", "No Changes Made", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                        ThemedMessageBox.Show("Enter a new password before saving.", "No Changes Made", MessageBoxButtons.OK, MessageBoxIcon.Information)
                         passwordBox.Focus()
                         Return
                     End If
                     If Not IsPasswordStrong(passwordBox.Text) Then
-                        MessageBox.Show("Password does not meet all security requirements.", "Reset Password", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        ThemedMessageBox.Show("Password does not meet all security requirements.", "Reset Password", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                         passwordBox.Focus()
                         Return
                     End If
                     If Not String.Equals(passwordBox.Text, confirmPasswordBox.Text, StringComparison.Ordinal) Then
-                        MessageBox.Show("Passwords do not match.", "Reset Password", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        ThemedMessageBox.Show("Passwords do not match.", "Reset Password", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                         confirmPasswordBox.Focus()
                         Return
                     End If
@@ -4814,7 +4803,7 @@ Public Class SuperAdmin
                         End Try
                     End If
                     If isSamePassword Then
-                        MessageBox.Show("The new password is the same as the current password. No changes were saved.", "No Changes Made", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                        ThemedMessageBox.Show("The new password is the same as the current password. No changes were saved.", "No Changes Made", MessageBoxButtons.OK, MessageBoxIcon.Information)
                         passwordBox.Focus()
                         passwordBox.SelectAll()
                         Return
@@ -4822,11 +4811,11 @@ Public Class SuperAdmin
 
                     Try
                         Execute("UPDATE users SET password_hash=@passwordHash WHERE user_id=@id", HashPassword(passwordBox.Text), userId)
-                        MessageBox.Show("Password reset successfully.", "Employee Management", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                        ThemedMessageBox.Show("Password reset successfully.", "Employee Management", MessageBoxButtons.OK, MessageBoxIcon.Information)
                         dialog.DialogResult = DialogResult.OK
                         dialog.Close()
                     Catch ex As Exception
-                        MessageBox.Show("Error resetting password: " & ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+                        ThemedMessageBox.Show("Error resetting password: " & ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
                     End Try
                 End Sub
 
@@ -4835,6 +4824,7 @@ Public Class SuperAdmin
             dialog.Controls.Add(header)
             dialog.AcceptButton = saveButton
             dialog.CancelButton = cancelButton
+            ThemedDialogStyler.Apply(dialog)
             dialog.ShowDialog(Me)
         End Using
     End Sub

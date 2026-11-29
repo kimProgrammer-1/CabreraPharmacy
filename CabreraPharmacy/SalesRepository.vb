@@ -438,7 +438,7 @@ Public Class SalesRepository
                 End Using
             End Using
         Catch ex As Exception
-            MessageBox.Show("Failed to load inventory stock report: " & ex.Message, "Report Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Failed to load inventory stock report: " & ex.Message, "Report Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
         Return dt
     End Function
@@ -474,7 +474,7 @@ Public Class SalesRepository
                 End Using
             End Using
         Catch ex As Exception
-            MessageBox.Show("Failed to load near-expiry report: " & ex.Message, "Report Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Failed to load near-expiry report: " & ex.Message, "Report Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
         Return dt
     End Function
@@ -508,7 +508,7 @@ Public Class SalesRepository
                 End Using
             End Using
         Catch ex As Exception
-            MessageBox.Show("Failed to load expired stock report: " & ex.Message, "Report Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Failed to load expired stock report: " & ex.Message, "Report Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
         Return dt
     End Function
@@ -584,7 +584,7 @@ Public Class SalesRepository
                 dt.Rows.Add(kvp.Key, CInt(vals(0)), vals(1), vals(2), vals(3), gross, exp, gross - exp)
             Next
         Catch ex As Exception
-            MessageBox.Show("Failed to load financial report: " & ex.Message, "Report Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Failed to load financial report: " & ex.Message, "Report Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
         Return dt
     End Function
@@ -615,7 +615,7 @@ Public Class SalesRepository
                 End Using
             End Using
         Catch ex As Exception
-            MessageBox.Show("Failed to load employee sales: " & ex.Message, "Report Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Failed to load employee sales: " & ex.Message, "Report Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
         Return dt
     End Function

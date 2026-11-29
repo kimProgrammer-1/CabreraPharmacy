@@ -35,6 +35,11 @@ Public NotInheritable Class LogoutConfirmationDialog
     Private NotInheritable Class LogoutPromptForm
         Inherits Form
 
+        Private Shared ReadOnly darkGreen As Color = Color.FromArgb(20, 100, 60)
+        Private Shared ReadOnly accentGreen As Color = Color.FromArgb(21, 145, 105)
+        Private Shared ReadOnly paleGreen As Color = Color.FromArgb(240, 248, 244)
+        Private Shared ReadOnly borderGreen As Color = Color.FromArgb(211, 226, 218)
+
         <DllImport("dwmapi.dll", CharSet:=CharSet.Unicode, PreserveSig:=False)>
         Private Shared Sub DwmSetWindowAttribute(hwnd As IntPtr, attribute As Integer, ByRef pvAttribute As Integer, cbAttribute As Integer)
         End Sub
@@ -67,15 +72,22 @@ Public NotInheritable Class LogoutConfirmationDialog
             DoubleBuffered = True
             BackColor = Color.White
             ClientSize = New Size(460, 250)
+            AddHandler Paint,
+                Sub(sender, e)
+                    e.Graphics.SmoothingMode = SmoothingMode.AntiAlias
+                    Using borderPen As New Pen(borderGreen, 1.0F)
+                        e.Graphics.DrawRectangle(borderPen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1)
+                    End Using
+                End Sub
 
             Dim header As New Panel With {
-                .BackColor = Color.FromArgb(248, 250, 252),
+                .BackColor = paleGreen,
                 .Location = New Point(0, 0),
                 .Size = New Size(460, 52)
             }
             AddHandler header.Paint,
                 Sub(sender, e)
-                    Using linePen As New Pen(Color.FromArgb(222, 227, 233))
+                    Using linePen As New Pen(borderGreen)
                         e.Graphics.DrawLine(linePen, 0, header.Height - 1, header.Width, header.Height - 1)
                     End Using
                 End Sub
@@ -83,7 +95,7 @@ Public NotInheritable Class LogoutConfirmationDialog
             Dim headerIcon As New Label With {
                 .Text = "↪",
                 .Font = New Font("Segoe UI Symbol", 17.0F, FontStyle.Regular),
-                .ForeColor = Color.FromArgb(100, 111, 125),
+                .ForeColor = darkGreen,
                 .TextAlign = ContentAlignment.MiddleCenter,
                 .Location = New Point(14, 6),
                 .Size = New Size(28, 38)
@@ -91,7 +103,7 @@ Public NotInheritable Class LogoutConfirmationDialog
             Dim headerTitle As New Label With {
                 .Text = "Confirm Logout",
                 .Font = New Font("Segoe UI", 12.0F, FontStyle.Bold),
-                .ForeColor = Color.FromArgb(35, 43, 54),
+                .ForeColor = darkGreen,
                 .TextAlign = ContentAlignment.MiddleLeft,
                 .Location = New Point(52, 7),
                 .Size = New Size(350, 38)
@@ -109,7 +121,7 @@ Public NotInheritable Class LogoutConfirmationDialog
             Dim bodyTitle As New Label With {
                 .Text = "Confirm Logout",
                 .Font = New Font("Segoe UI", 16.0F, FontStyle.Bold),
-                .ForeColor = Color.FromArgb(35, 43, 54),
+                .ForeColor = darkGreen,
                 .TextAlign = ContentAlignment.MiddleLeft,
                 .Location = New Point(106, 80),
                 .Size = New Size(330, 32)
@@ -124,13 +136,13 @@ Public NotInheritable Class LogoutConfirmationDialog
             }
 
             Dim footer As New Panel With {
-                .BackColor = Color.FromArgb(248, 250, 252),
+                .BackColor = paleGreen,
                 .Location = New Point(0, 182),
                 .Size = New Size(460, 68)
             }
             AddHandler footer.Paint,
                 Sub(sender, e)
-                    Using linePen As New Pen(Color.FromArgb(222, 227, 233))
+                    Using linePen As New Pen(borderGreen)
                         e.Graphics.DrawLine(linePen, 0, 0, footer.Width, 0)
                     End Using
                 End Sub
@@ -154,7 +166,7 @@ Public NotInheritable Class LogoutConfirmationDialog
                 .Text = "↪  Log Out",
                 .Font = New Font("Segoe UI", 10.0F, FontStyle.Bold),
                 .ForeColor = Color.White,
-                .BackColor = Color.FromArgb(220, 46, 48),
+                .BackColor = accentGreen,
                 .FlatStyle = FlatStyle.Flat,
                 .Location = New Point(336, 15),
                 .Size = New Size(108, 38),
@@ -162,7 +174,7 @@ Public NotInheritable Class LogoutConfirmationDialog
                 .Cursor = Cursors.Hand
             }
             logoutButton.FlatAppearance.BorderSize = 0
-            logoutButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(194, 35, 39)
+            logoutButton.FlatAppearance.MouseOverBackColor = darkGreen
             AddHandler logoutButton.Click, Sub(sender, e) CloseWithResult(DialogResult.Yes)
 
             footer.Controls.AddRange({cancelActionButton, logoutButton})
@@ -190,13 +202,13 @@ Public NotInheritable Class LogoutConfirmationDialog
             Dim iconPanel = DirectCast(sender, Panel)
             e.Graphics.ScaleTransform(iconPanel.Width / 92.0F, iconPanel.Height / 92.0F)
             Dim circleBounds As New Rectangle(8, 8, 76, 76)
-            Using fill As New SolidBrush(Color.FromArgb(255, 239, 215))
+            Using fill As New SolidBrush(Color.FromArgb(225, 243, 234))
                 e.Graphics.FillEllipse(fill, circleBounds)
             End Using
-            Using border As New Pen(Color.FromArgb(244, 215, 180), 1.5F)
+            Using border As New Pen(borderGreen, 1.5F)
                 e.Graphics.DrawEllipse(border, circleBounds)
             End Using
-            Using iconPen As New Pen(Color.FromArgb(190, 112, 48), 2.5F)
+            Using iconPen As New Pen(darkGreen, 2.5F)
                 iconPen.StartCap = LineCap.Round
                 iconPen.EndCap = LineCap.Round
                 e.Graphics.DrawLine(iconPen, 38, 29, 38, 61)
