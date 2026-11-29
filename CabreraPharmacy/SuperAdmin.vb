@@ -2953,32 +2953,175 @@ Public Class SuperAdmin
     End Sub
 
     Private Sub AddSalesReportFilterButtonGroup(parent As Control,
-                                                options As String(),
-                                                buttons As Dictionary(Of String, Button),
-                                                left As Integer,
-                                                top As Integer,
-                                                onSelect As Action(Of String),
-                                                buttonWidth As Integer,
-                                                buttonHeight As Integer)
+                                            options As String(),
+                                            buttons As Dictionary(Of String, Button),
+                                            left As Integer,
+                                            top As Integer,
+                                            onSelect As Action(Of String),
+                                            buttonWidth As Integer,
+                                            buttonHeight As Integer)
+        If parent Is Nothing OrElse options Is Nothing OrElse buttons Is Nothing Then Return
+
+        Dim buildSalesFilterPath As Func(Of RectangleF, Single, Drawing2D.GraphicsPath) =
+        Function(rect As RectangleF, radius As Single) As Drawing2D.GraphicsPath
+            Dim p As New Drawing2D.GraphicsPath()
+            Dim d As Single = Math.Max(1.0F, radius * 2.0F)
+            d = Math.Min(d, Math.Min(rect.Width, rect.Height))
+            If radius <= 0.0F OrElse rect.Width <= 0.0F OrElse rect.Height <= 0.0F Then
+                p.AddRectangle(rect)
+                p.CloseFigure()
+                Return p
+            End If
+            p.AddArc(rect.Left, rect.Top, d, d, 180.0F, 90.0F)
+            p.AddArc(rect.Right - d, rect.Top, d, d, 270.0F, 90.0F)
+            p.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0.0F, 90.0F)
+            p.AddArc(rect.Left, rect.Bottom - d, d, d, 90.0F, 90.0F)
+            p.CloseFigure()
+            Return p
+        End Function
+
+        Dim attachSmoothSalesFilterBtn As Action(Of Button, Single) =
+        Sub(btn As Button, cornerRadius As Single)
+            Try
+                Dim btnProp = GetType(Control).GetProperty("DoubleBuffered", Reflection.BindingFlags.Instance Or Reflection.BindingFlags.NonPublic)
+                If btnProp IsNot Nothing Then btnProp.SetValue(btn, True, Nothing)
+            Catch
+            End Try
+
+            Dim isHovered As Boolean = False
+            Dim isPressed As Boolean = False
+
+            Dim syncFilterRegion As Action =
+                Sub()
+                    If btn.Width <= 1 OrElse btn.Height <= 1 Then Return
+                    Dim clipRect As New RectangleF(0.0F, 0.0F, CSng(btn.Width), CSng(btn.Height))
+                    Using path As Drawing2D.GraphicsPath = buildSalesFilterPath(clipRect, cornerRadius + 1.0F)
+                        Dim oldRegion = btn.Region
+                        btn.Region = New Region(path)
+                        If oldRegion IsNot Nothing Then oldRegion.Dispose()
+                    End Using
+                End Sub
+
+            syncFilterRegion()
+
+            AddHandler btn.HandleCreated,
+                Sub(sender, e)
+                    syncFilterRegion()
+                    btn.Invalidate()
+                End Sub
+
+            AddHandler btn.Resize,
+                Sub(sender, e)
+                    syncFilterRegion()
+                    btn.Invalidate()
+                End Sub
+
+            AddHandler btn.MouseEnter,
+                Sub(sender, e)
+                    isHovered = True
+                    btn.Invalidate()
+                End Sub
+
+            AddHandler btn.MouseLeave,
+                Sub(sender, e)
+                    isHovered = False
+                    isPressed = False
+                    btn.Invalidate()
+                End Sub
+
+            AddHandler btn.MouseDown,
+                Sub(sender, e)
+                    If e.Button = MouseButtons.Left Then
+                        isPressed = True
+                        btn.Invalidate()
+                    End If
+                End Sub
+
+            AddHandler btn.MouseUp,
+                Sub(sender, e)
+                    isPressed = False
+                    btn.Invalidate()
+                End Sub
+
+            AddHandler btn.Paint,
+                Sub(sender, e)
+                    If btn.ClientSize.Width <= 2 OrElse btn.ClientSize.Height <= 2 Then Return
+
+                    Dim g As Graphics = e.Graphics
+                    g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+                    g.PixelOffsetMode = Drawing2D.PixelOffsetMode.HighQuality
+                    g.CompositingQuality = Drawing2D.CompositingQuality.HighQuality
+                    g.InterpolationMode = Drawing2D.InterpolationMode.HighQualityBicubic
+
+                    Dim hostBg As Color = Color.White
+                    If btn.Parent IsNot Nothing AndAlso btn.Parent.BackColor <> Color.Transparent Then
+                        hostBg = btn.Parent.BackColor
+                    End If
+                    g.Clear(hostBg)
+
+                    Dim activeGreen As Color = Color.FromArgb(20, 100, 60)
+                    Dim inactiveFill As Color = Color.FromArgb(235, 246, 240)
+                    Dim hoverInactiveFill As Color = Color.FromArgb(222, 240, 230)
+                    Dim pressInactiveFill As Color = Color.FromArgb(210, 232, 218)
+
+                    Dim isActive As Boolean = (btn.ForeColor = Color.White) OrElse (btn.BackColor = activeGreen)
+                    Dim fillColor As Color
+                    Dim textColor As Color
+
+                    If isActive Then
+                        fillColor = If(isPressed OrElse isHovered, Color.FromArgb(24, 132, 82), activeGreen)
+                        textColor = Color.White
+                    Else
+                        If isPressed Then
+                            fillColor = pressInactiveFill
+                        ElseIf isHovered Then
+                            fillColor = hoverInactiveFill
+                        Else
+                            fillColor = If(btn.BackColor <> Color.Transparent, btn.BackColor, inactiveFill)
+                        End If
+                        textColor = If(btn.ForeColor <> Color.Transparent, btn.ForeColor, activeGreen)
+                    End If
+
+                    Dim drawRect As New RectangleF(1.0F, 1.0F, btn.ClientSize.Width - 2.0F, btn.ClientSize.Height - 2.0F)
+                    Dim safeRadius As Single = Math.Min(cornerRadius, Math.Min(drawRect.Width, drawRect.Height) / 2.0F)
+
+                    Using fillPath As Drawing2D.GraphicsPath = buildSalesFilterPath(drawRect, safeRadius),
+                          brush As New SolidBrush(fillColor)
+                        g.FillPath(brush, fillPath)
+                    End Using
+
+                    TextRenderer.DrawText(
+                        g,
+                        btn.Text,
+                        btn.Font,
+                        Rectangle.Round(drawRect),
+                        textColor,
+                        TextFormatFlags.HorizontalCenter Or TextFormatFlags.VerticalCenter Or TextFormatFlags.SingleLine Or TextFormatFlags.EndEllipsis
+                    )
+                End Sub
+        End Sub
+
         Dim x = left
         For Each optionText In options
+            Dim currentOption = optionText
             Dim button As New Button With {
-                .Text = optionText,
-                .Size = New Size(buttonWidth, buttonHeight),
-                .Location = New Point(x, top),
-                .Font = New Font("Segoe UI", 9.0F, FontStyle.Bold),
-                .BackColor = Color.FromArgb(235, 246, 240),
-                .ForeColor = Color.FromArgb(20, 100, 60),
-                .FlatStyle = FlatStyle.Flat,
-                .Cursor = Cursors.Hand,
-                .UseVisualStyleBackColor = False
-            }
+            .Text = currentOption,
+            .Size = New Size(buttonWidth, buttonHeight),
+            .Location = New Point(x, top),
+            .Font = New Font("Segoe UI", 9.0F, FontStyle.Bold),
+            .BackColor = Color.FromArgb(235, 246, 240),
+            .ForeColor = Color.FromArgb(20, 100, 60),
+            .FlatStyle = FlatStyle.Flat,
+            .Cursor = Cursors.Hand,
+            .UseVisualStyleBackColor = False
+        }
             button.FlatAppearance.BorderSize = 0
-            button.FlatAppearance.MouseOverBackColor = Color.FromArgb(222, 240, 230)
-            AddHandler button.Resize, Sub(sender, e) ApplyDashboardRoundedCorners(button, 8)
-            ApplyDashboardRoundedCorners(button, 8)
-            AddHandler button.Click, Sub(sender, e) onSelect(optionText)
-            buttons(optionText) = button
+            button.FlatAppearance.MouseOverBackColor = Color.Transparent
+            button.FlatAppearance.MouseDownBackColor = Color.Transparent
+
+            attachSmoothSalesFilterBtn(button, 8.0F)
+            AddHandler button.Click, Sub(sender, e) onSelect(currentOption)
+            buttons(currentOption) = button
             parent.Controls.Add(button)
             x += button.Width + 8
         Next
