@@ -610,7 +610,7 @@ Public Class Staff
             .Margin = New Padding(0)
         }
         rootLayout.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
-        rootLayout.RowStyles.Add(New RowStyle(SizeType.Absolute, 104.0F))
+        rootLayout.RowStyles.Add(New RowStyle(SizeType.Absolute, 116.0F))
         rootLayout.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
 
         Dim topCard As New Panel With {.Dock = DockStyle.Fill, .BackColor = Color.White, .Margin = New Padding(0, 0, 0, 12)}
@@ -621,7 +621,7 @@ Public Class Staff
         restockAllFilterBtn = New Button With {
             .Text = "All Products",
             .Size = New Size(112, 32),
-            .Location = New Point(18, 58),
+            .Location = New Point(18, 64),
             .FlatStyle = FlatStyle.Flat,
             .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold),
             .Cursor = Cursors.Hand,
@@ -632,7 +632,7 @@ Public Class Staff
         restockLowFilterBtn = New Button With {
             .Text = "Low Stock Only",
             .Size = New Size(124, 32),
-            .Location = New Point(136, 58),
+            .Location = New Point(142, 64),
             .FlatStyle = FlatStyle.Flat,
             .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold),
             .Cursor = Cursors.Hand,
@@ -649,7 +649,7 @@ Public Class Staff
         }
         Dim restockSearchFrame As New Panel With {
             .BackColor = Color.White,
-            .Location = New Point(276, 58),
+            .Location = New Point(278, 62),
             .Size = New Size(300, 34)
         }
         AddHandler restockSearchFrame.Resize, Sub(s, e) ApplyStaffRoundedCorners(restockSearchFrame, 8)
@@ -704,8 +704,13 @@ Public Class Staff
         refreshBtn.FlatAppearance.MouseDownBackColor = Color.FromArgb(16, 88, 54)
         AddHandler refreshBtn.Resize, Sub(s, e) ApplyStaffRoundedCorners(refreshBtn, 8)
         ApplyStaffRoundedCorners(refreshBtn, 8)
-        refreshBtn.Location = New Point(topCard.ClientSize.Width - refreshBtn.Width - 18, 58)
-        AddHandler topCard.Resize, Sub(s, e) refreshBtn.Left = topCard.ClientSize.Width - refreshBtn.Width - 18
+        refreshBtn.Location = New Point(topCard.ClientSize.Width - refreshBtn.Width - 18, 62)
+        AddHandler topCard.Resize,
+            Sub(s, e)
+                refreshBtn.Left = topCard.ClientSize.Width - refreshBtn.Width - 18
+                restockSearchFrame.Width = Math.Max(120, refreshBtn.Left - restockSearchFrame.Left - 14)
+            End Sub
+        restockSearchFrame.Width = Math.Max(120, refreshBtn.Left - restockSearchFrame.Left - 14)
 
         AddHandler restockAllFilterBtn.Click, Sub(s, e)
                                                   restockFilterLowStockOnly = False
@@ -771,7 +776,7 @@ Public Class Staff
         AddHandler restockGrid.CellPainting, AddressOf RestockGrid_CellPainting
         leftCard.Controls.Add(restockGrid)
 
-        Dim rightCard As New Panel With {.Dock = DockStyle.Fill, .BackColor = Color.White, .Padding = New Padding(18), .AutoScroll = True, .Margin = New Padding(0)}
+        Dim rightCard As New Panel With {.Dock = DockStyle.Fill, .BackColor = Color.White, .Padding = New Padding(18), .AutoScroll = False, .Margin = New Padding(0)}
         AddHandler rightCard.Resize, Sub(s, e) ApplyStaffRoundedCorners(rightCard, 14)
 
         restockSelectedTitleLabel = New Label With {
@@ -905,7 +910,7 @@ Public Class Staff
                 restockSupplierCombo.Width = fieldWidth
                 restockSubmitButton.Width = fieldWidth
                 restockBatchesGrid.Width = fieldWidth
-                restockBatchesGrid.Height = Math.Max(140, rightCard.ClientSize.Height - 438)
+                restockBatchesGrid.Height = Math.Max(80, rightCard.ClientSize.Height - 438)
             End Sub
 
         bodyLayout.Controls.Add(leftCard, 0, 0)
@@ -935,7 +940,7 @@ Public Class Staff
 
             BindRestockGrid()
         Catch ex As Exception
-            MessageBox.Show("Could not load restock inventory: " & ex.Message, "Restock", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not load restock inventory: " & ex.Message, "Restock", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
@@ -1126,11 +1131,11 @@ Public Class Staff
         Try
             Dim pm As New ProductManager()
             pm.UpdateItemPlacement(restockSelectedProductId, restockPlacementTextBox.Text)
-            MessageBox.Show("Item placement updated successfully.", "Item Placement", MessageBoxButtons.OK, MessageBoxIcon.Information)
+            ThemedMessageBox.Show("Item placement updated successfully.", "Item Placement", MessageBoxButtons.OK, MessageBoxIcon.Information)
             LoadProducts()
             LoadRestockProducts()
         Catch ex As Exception
-            MessageBox.Show("Could not update item placement: " & ex.Message, "Item Placement", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not update item placement: " & ex.Message, "Item Placement", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
@@ -1138,12 +1143,12 @@ Public Class Staff
         If restockSelectedProductId <= 0 Then Return
         Dim batchNo = restockBatchNoTextBox.Text.Trim()
         If String.IsNullOrWhiteSpace(batchNo) Then
-            MessageBox.Show("Enter a batch number before recording the restock.", "Restock Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            ThemedMessageBox.Show("Enter a batch number before recording the restock.", "Restock Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             restockBatchNoTextBox.Focus()
             Return
         End If
         If restockExpiryDatePicker.Value.Date <= Date.Today Then
-            MessageBox.Show("Expiry date must be in the future.", "Restock Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            ThemedMessageBox.Show("Expiry date must be in the future.", "Restock Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             restockExpiryDatePicker.Focus()
             Return
         End If
@@ -1164,15 +1169,15 @@ Public Class Staff
                 supplierId,
                 restockPlacementTextBox.Text.Trim())
 
-            MessageBox.Show("Restock recorded! Batch " & batchNo.ToUpperInvariant() & " (" & CInt(restockQuantityNumeric.Value).ToString() & " units) added to inventory.",
+            ThemedMessageBox.Show("Restock recorded! Batch " & batchNo.ToUpperInvariant() & " (" & CInt(restockQuantityNumeric.Value).ToString() & " units) added to inventory.",
                             "Restock Successful", MessageBoxButtons.OK, MessageBoxIcon.Information)
             LoadProducts()
             LoadRestockProducts()
         Catch ex As MySqlException When ex.Number = 1062
-            MessageBox.Show("That batch number already exists for this product. Please enter a unique batch number.", "Duplicate Batch Number", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            ThemedMessageBox.Show("That batch number already exists for this product. Please enter a unique batch number.", "Duplicate Batch Number", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             restockBatchNoTextBox.Focus()
         Catch ex As Exception
-            MessageBox.Show("Could not record restock: " & ex.Message, "Restock Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not record restock: " & ex.Message, "Restock Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
@@ -1495,7 +1500,7 @@ Public Class Staff
         End If
 
         If cart.Count > 0 Then
-            Dim answer = MessageBox.Show(
+            Dim answer = ThemedMessageBox.Show(
                 "Changing transaction mode clears the current cart because prices differ between Retail and Wholesale. Continue?",
                 "Change transaction mode",
                 MessageBoxButtons.YesNo,
@@ -1551,7 +1556,7 @@ Public Class Staff
             PopulateCategoryDropdown()
             BindSearchResults(products)
         Catch ex As Exception
-            MessageBox.Show("Unable to load products: " & ex.Message, "Database Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Unable to load products: " & ex.Message, "Database Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
@@ -1873,13 +1878,13 @@ Public Class Staff
 
     Private Sub addToCartButton_Click(sender As Object, e As EventArgs) Handles addToCartButton.Click
         If currentProduct Is Nothing OrElse resultsGrid.SelectedRows.Count = 0 Then
-            MessageBox.Show("Select a product from the results table first.", "Add to Cart", MessageBoxButtons.OK, MessageBoxIcon.Information)
+            ThemedMessageBox.Show("Select a product from the results table first.", "Add to Cart", MessageBoxButtons.OK, MessageBoxIcon.Information)
             Return
         End If
 
         Dim quantity As Integer
         If Not Integer.TryParse(qtyTextBox.Text, quantity) OrElse quantity < 1 Then
-            MessageBox.Show("Enter a quantity of at least 1.", "Quantity", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            ThemedMessageBox.Show("Enter a quantity of at least 1.", "Quantity", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             qtyTextBox.Focus()
             Return
         End If
@@ -1890,11 +1895,11 @@ Public Class Staff
             String.IsNullOrWhiteSpace(rxPractitionerTextBox.Text) OrElse
             String.IsNullOrWhiteSpace(rxLicenseTextBox.Text) OrElse
             String.IsNullOrWhiteSpace(rxDateTextBox.Text)) Then
-            MessageBox.Show("Complete the prescription information before adding an Rx item.", "Prescription Required", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            ThemedMessageBox.Show("Complete the prescription information before adding an Rx item.", "Prescription Required", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             Return
         End If
         If Not isWholesale AndAlso isRx AndAlso Not IsPrescriptionDateValid(currentProduct, rxDateTextBox.Value) Then
-            MessageBox.Show("The prescription date is outside the allowed validity period for this medicine.", "Invalid Prescription Date", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            ThemedMessageBox.Show("The prescription date is outside the allowed validity period for this medicine.", "Invalid Prescription Date", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             rxDateTextBox.Focus()
             Return
         End If
@@ -1904,7 +1909,7 @@ Public Class Staff
             If isWholesale Then
                 Dim quantityPerBox As Integer
                 If Not Integer.TryParse(Convert.ToString(currentProduct("Qty/Box")), quantityPerBox) OrElse quantityPerBox < 1 Then
-                    MessageBox.Show("The medicine has an invalid quantity per box and cannot be added.", "Inventory", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                    ThemedMessageBox.Show("The medicine has an invalid quantity per box and cannot be added.", "Inventory", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                     Return
                 End If
                 physicalQuantity *= quantityPerBox
@@ -1920,14 +1925,14 @@ Public Class Staff
                 physicalQuantity += existingPhysicalQuantity
             End If
             If physicalQuantity > saleableQuantity Then
-                MessageBox.Show("Insufficient Saleable Stock: Only " & saleableQuantity.ToString(CultureInfo.InvariantCulture) &
+                ThemedMessageBox.Show("Insufficient Saleable Stock: Only " & saleableQuantity.ToString(CultureInfo.InvariantCulture) &
                                 " eligible units of " & Convert.ToString(inventory.Rows(0)("Medicine Name")) & " are available.",
                                 "Insufficient Saleable Stock", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                 RefreshSelectedProductInventoryWarnings()
                 Return
             End If
         Catch ex As Exception
-            MessageBox.Show(ex.Message, "Inventory Check Failed", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            ThemedMessageBox.Show(ex.Message, "Inventory Check Failed", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             Return
         End Try
 
@@ -2244,7 +2249,7 @@ Public Class Staff
             wholesaleCustomerGrid.ClearSelection()
             wholesaleCustomerGrid.CurrentCell = Nothing
         Catch ex As Exception
-            MessageBox.Show("Could not load wholesale clients. " & ex.Message, "Wholesale Clients", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not load wholesale clients. " & ex.Message, "Wholesale Clients", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
@@ -2338,11 +2343,11 @@ Public Class Staff
         Try
             customer = GetWholesaleCustomer(clientId)
         Catch ex As Exception
-            MessageBox.Show("Could not load client details. " & ex.Message, "Wholesale Clients", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not load client details. " & ex.Message, "Wholesale Clients", MessageBoxButtons.OK, MessageBoxIcon.Error)
             Return
         End Try
         If customer Is Nothing Then
-            MessageBox.Show("This client could not be found. Refresh the client list and try again.", "Wholesale Clients", MessageBoxButtons.OK, MessageBoxIcon.Information)
+            ThemedMessageBox.Show("This client could not be found. Refresh the client list and try again.", "Wholesale Clients", MessageBoxButtons.OK, MessageBoxIcon.Information)
             LoadWholesaleCustomers()
             Return
         End If
@@ -2519,11 +2524,11 @@ Public Class Staff
 
                     Dim usesEpayment = String.Equals(Convert.ToString(paymentBox.SelectedItem), "E-payment", StringComparison.OrdinalIgnoreCase)
                     If String.IsNullOrWhiteSpace(companyBox.Text) OrElse String.IsNullOrWhiteSpace(licenseBox.Text) OrElse String.IsNullOrWhiteSpace(firstNameBox.Text) OrElse String.IsNullOrWhiteSpace(lastNameBox.Text) OrElse String.IsNullOrWhiteSpace(phoneBox.Text) OrElse String.IsNullOrWhiteSpace(streetBox.Text) OrElse String.IsNullOrWhiteSpace(cityBox.Text) OrElse String.IsNullOrWhiteSpace(provinceBox.Text) OrElse paymentBox.SelectedIndex < 0 Then
-                        MessageBox.Show("Complete all required client details before saving.", "Required Fields", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        ThemedMessageBox.Show("Complete all required client details before saving.", "Required Fields", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                         Return
                     End If
                     If usesEpayment AndAlso (providerBox.SelectedIndex < 0 OrElse String.IsNullOrWhiteSpace(accountNumberBox.Text) OrElse String.IsNullOrWhiteSpace(accountNameBox.Text)) Then
-                        MessageBox.Show("Choose an e-payment provider and enter the account name and number.", "E-payment Details Required", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        ThemedMessageBox.Show("Choose an e-payment provider and enter the account name and number.", "E-payment Details Required", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                         Return
                     End If
 
@@ -2531,7 +2536,7 @@ Public Class Staff
                     If Not String.IsNullOrWhiteSpace(expiryBox.Text) Then
                         Dim parsedExpiry As Date
                         If Not Date.TryParse(expiryBox.Text, parsedExpiry) Then
-                            MessageBox.Show("Enter a valid license expiry date.", "Invalid License Expiry", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                            ThemedMessageBox.Show("Enter a valid license expiry date.", "Invalid License Expiry", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                             Return
                         End If
                         expiry = parsedExpiry.Date
@@ -2557,19 +2562,19 @@ Public Class Staff
                         .IsActive = customer.IsActive
                     }
                     If Not WholesaleClientDetailsChanged(customer, updatedCustomer) Then
-                        MessageBox.Show("No changes were made to this client.", "Nothing to Save", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                        ThemedMessageBox.Show("No changes were made to this client.", "Nothing to Save", MessageBoxButtons.OK, MessageBoxIcon.Information)
                         Return
                     End If
-                    If MessageBox.Show("Save the changes made to " & customer.CompanyName & "?", "Confirm Client Changes", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) <> DialogResult.Yes Then Return
+                    If ThemedMessageBox.Show("Save the changes made to " & customer.CompanyName & "?", "Confirm Client Changes", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) <> DialogResult.Yes Then Return
                     Try
                         UpdateWholesaleCustomer(updatedCustomer)
                         LoadWholesaleCustomers()
                         dialog.DialogResult = DialogResult.OK
                         dialog.Close()
                     Catch ex As MySqlException When ex.Number = 1062
-                        MessageBox.Show("That FDA LTO number is already assigned to another client.", "Duplicate FDA LTO No.", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                        ThemedMessageBox.Show("That FDA LTO number is already assigned to another client.", "Duplicate FDA LTO No.", MessageBoxButtons.OK, MessageBoxIcon.Information)
                     Catch ex As Exception
-                        MessageBox.Show("Could not update the wholesale client. " & ex.Message, "Wholesale Clients", MessageBoxButtons.OK, MessageBoxIcon.Error)
+                        ThemedMessageBox.Show("Could not update the wholesale client. " & ex.Message, "Wholesale Clients", MessageBoxButtons.OK, MessageBoxIcon.Error)
                     End Try
                 End Sub
             AddHandler deactivateButton.Click,
@@ -2579,12 +2584,12 @@ Public Class Staff
                     Dim promptText = If(makeActive,
                                         "Reactivate " & customer.CompanyName & "? This client will be available for new wholesale transactions.",
                                         "Deactivate " & customer.CompanyName & "? This client will remain in the system but cannot be selected for new wholesale transactions.")
-                    If MessageBox.Show(promptText, actionText & " Wholesale Client", MessageBoxButtons.YesNo, If(makeActive, MessageBoxIcon.Question, MessageBoxIcon.Warning), MessageBoxDefaultButton.Button2) <> DialogResult.Yes Then Return
+                    If ThemedMessageBox.Show(promptText, actionText & " Wholesale Client", MessageBoxButtons.YesNo, If(makeActive, MessageBoxIcon.Question, MessageBoxIcon.Warning), MessageBoxDefaultButton.Button2) <> DialogResult.Yes Then Return
                     Dim enteredPin = PromptForStaffPin(dialog)
                     If enteredPin Is Nothing Then Return
                     Try
                         If CurrentUserID <= 0 OrElse Not New ProductManager().VerifyUserPin(CurrentUserID, enteredPin) Then
-                            MessageBox.Show("The staff PIN is incorrect or no PIN is set for the signed-in account.", "PIN Verification", MessageBoxButtons.OK, MessageBoxIcon.Error)
+                            ThemedMessageBox.Show("The staff PIN is incorrect or no PIN is set for the signed-in account.", "PIN Verification", MessageBoxButtons.OK, MessageBoxIcon.Error)
                             Return
                         End If
                         Using connection = GetConnection()
@@ -2605,10 +2610,11 @@ Public Class Staff
                         LoadWholesaleCustomers()
                         dialog.Close()
                     Catch ex As Exception
-                        MessageBox.Show("Could not " & actionText.ToLowerInvariant() & " the wholesale client. " & ex.Message, "Wholesale Clients", MessageBoxButtons.OK, MessageBoxIcon.Error)
+                        ThemedMessageBox.Show("Could not " & actionText.ToLowerInvariant() & " the wholesale client. " & ex.Message, "Wholesale Clients", MessageBoxButtons.OK, MessageBoxIcon.Error)
                     End Try
                 End Sub
 
+            ThemedDialogStyler.Apply(dialog)
             dialog.ShowDialog(Me)
         End Using
     End Sub
@@ -2633,6 +2639,7 @@ Public Class Staff
             prompt.Controls.Add(cancelButton)
             prompt.AcceptButton = confirmButton
             prompt.CancelButton = cancelButton
+            ThemedDialogStyler.Apply(prompt)
             If prompt.ShowDialog(owner) = DialogResult.OK Then Return pinBox.Text
         End Using
         Return Nothing
@@ -2776,7 +2783,7 @@ Public Class Staff
             contactPersonTextBox.Clear()
             contactNoTextBox.Clear()
             addressTextBox.Clear()
-            MessageBox.Show("This client is deactivated and cannot be selected for a new wholesale transaction.", "Client Deactivated", MessageBoxButtons.OK, MessageBoxIcon.Information)
+            ThemedMessageBox.Show("This client is deactivated and cannot be selected for a new wholesale transaction.", "Client Deactivated", MessageBoxButtons.OK, MessageBoxIcon.Information)
             Return
         End If
         Try
@@ -2784,7 +2791,7 @@ Public Class Staff
             If selectedWholesaleCustomer Is Nothing Then Return
             PopulateWholesaleOrderClientFields(selectedWholesaleCustomer)
         Catch ex As Exception
-            MessageBox.Show("Could not load the selected client's saved details. " & ex.Message, "Wholesale Client", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not load the selected client's saved details. " & ex.Message, "Wholesale Client", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
@@ -2834,21 +2841,21 @@ Public Class Staff
             PopulateWholesaleOrderClientFields(customer)
             LoadWholesaleCustomers()
         Catch ex As MySqlException When ex.Number = 1062
-            MessageBox.Show("That license number is already saved. Search for the existing client instead.", "Duplicate Client", MessageBoxButtons.OK, MessageBoxIcon.Information)
+            ThemedMessageBox.Show("That license number is already saved. Search for the existing client instead.", "Duplicate Client", MessageBoxButtons.OK, MessageBoxIcon.Information)
         Catch ex As Exception
-            MessageBox.Show("Could not save the wholesale client. " & ex.Message, "Wholesale Clients", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not save the wholesale client. " & ex.Message, "Wholesale Clients", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
     Private Sub DeleteWholesaleCustomer_Click(sender As Object, e As EventArgs)
         If wholesaleCustomerGrid Is Nothing OrElse wholesaleCustomerGrid.SelectedRows.Count = 0 Then
-            MessageBox.Show("Select a wholesale client to delete.", "Wholesale Clients", MessageBoxButtons.OK, MessageBoxIcon.Information)
+            ThemedMessageBox.Show("Select a wholesale client to delete.", "Wholesale Clients", MessageBoxButtons.OK, MessageBoxIcon.Information)
             Return
         End If
         Dim selectedRow = wholesaleCustomerGrid.SelectedRows(0)
         Dim customerId = Convert.ToInt32(selectedRow.Cells("Client ID").Value)
         Dim customerName = Convert.ToString(selectedRow.Cells("Company").Value)
-        If MessageBox.Show("Are you sure you want to delete " & customerName & "?", "Delete Wholesale Client", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) <> DialogResult.Yes Then Return
+        If ThemedMessageBox.Show("Are you sure you want to delete " & customerName & "?", "Delete Wholesale Client", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) <> DialogResult.Yes Then Return
 
         Try
             Using connection = GetConnection()
@@ -2867,7 +2874,7 @@ Public Class Staff
             End If
             LoadWholesaleCustomers()
         Catch ex As Exception
-            MessageBox.Show("Could not delete the wholesale client. " & ex.Message, "Wholesale Clients", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not delete the wholesale client. " & ex.Message, "Wholesale Clients", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
@@ -3028,16 +3035,16 @@ Public Class Staff
             AddHandler saveButton.Click,
                 Sub(sender, e)
                     If {companyBox.Text, licenseBox.Text, firstNameBox.Text, lastNameBox.Text, phoneBox.Text, addressBox.Text, cityBox.Text, provinceBox.Text}.Any(Function(value) String.IsNullOrWhiteSpace(value)) Then
-                        MessageBox.Show("Complete the required client and shipping address fields before saving.", "Required Fields", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        ThemedMessageBox.Show("Complete the required client and shipping address fields before saving.", "Required Fields", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                         Return
                     End If
                     If paymentBox.SelectedIndex < 0 Then
-                        MessageBox.Show("Choose Cash or E-payment for the client's preferred payment mode.", "Payment Mode Required", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        ThemedMessageBox.Show("Choose Cash or E-payment for the client's preferred payment mode.", "Payment Mode Required", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                         Return
                     End If
                     Dim isElectronicPayment = String.Equals(Convert.ToString(paymentBox.SelectedItem), "E-payment", StringComparison.OrdinalIgnoreCase)
                     If isElectronicPayment AndAlso (providerBox.SelectedIndex < 0 OrElse String.IsNullOrWhiteSpace(accountNumberBox.Text) OrElse String.IsNullOrWhiteSpace(accountNameBox.Text)) Then
-                        MessageBox.Show("Choose an e-payment type and enter its account number and account name.", "E-payment Details Required", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        ThemedMessageBox.Show("Choose an e-payment type and enter its account number and account name.", "E-payment Details Required", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                         Return
                     End If
                     result = New WholesaleCustomerRecord With {
@@ -3064,6 +3071,7 @@ Public Class Staff
                     dialog.Close()
                 End Sub
 
+            ThemedDialogStyler.Apply(dialog)
             If dialog.ShowDialog(Me) <> DialogResult.OK Then Return Nothing
             Return result
         End Using
@@ -3071,7 +3079,7 @@ Public Class Staff
 
     Private Sub checkoutButton_Click(sender As Object, e As EventArgs) Handles checkoutButton.Click
         If cart.Count = 0 Then
-            MessageBox.Show("Cart is empty. Add items before checkout.", "Checkout", MessageBoxButtons.OK, MessageBoxIcon.Information)
+            ThemedMessageBox.Show("Cart is empty. Add items before checkout.", "Checkout", MessageBoxButtons.OK, MessageBoxIcon.Information)
             Return
         End If
 
@@ -3080,7 +3088,7 @@ Public Class Staff
             String.IsNullOrWhiteSpace(contactPersonTextBox.Text) OrElse
             String.IsNullOrWhiteSpace(contactNoTextBox.Text) OrElse
             String.IsNullOrWhiteSpace(addressTextBox.Text) OrElse selectedWholesaleCustomer Is Nothing) Then
-            MessageBox.Show("Select a saved wholesale client before checkout.", "Wholesale Client Required", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            ThemedMessageBox.Show("Select a saved wholesale client before checkout.", "Wholesale Client Required", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             Return
         End If
 
@@ -3267,6 +3275,7 @@ Public Class Staff
     Private Sub PositionConfirmButtonDisabledCaption()
         If confirmButtonDisabledCaption Is Nothing OrElse confirmButton Is Nothing Then Return
         confirmButtonDisabledCaption.Bounds = confirmButton.Bounds
+        ApplyStaffRoundedCorners(confirmButtonDisabledCaption, 8)
         confirmButtonDisabledCaption.BringToFront()
     End Sub
 
@@ -3369,15 +3378,15 @@ Public Class Staff
             Dim callout As New Panel With {
                 .Location = New Point(22, 18),
                 .Size = New Size(386, 86),
-                .BackColor = Color.FromArgb(253, 244, 244),
-                .BorderStyle = BorderStyle.FixedSingle
+                .BackColor = Color.FromArgb(240, 248, 244),
+                .BorderStyle = BorderStyle.None
             }
             Dim warnBadge As New Label With {
                 .Text = "!",
                 .Size = New Size(34, 34),
                 .Location = New Point(14, 26),
-                .BackColor = Color.FromArgb(245, 214, 214),
-                .ForeColor = Color.FromArgb(180, 45, 45),
+                .BackColor = Color.FromArgb(225, 243, 234),
+                .ForeColor = darkGreen,
                 .Font = New Font("Segoe UI", 13.0F, FontStyle.Bold),
                 .TextAlign = ContentAlignment.MiddleCenter
             }
@@ -3449,6 +3458,7 @@ Public Class Staff
             dialog.Controls.Add(header)
             dialog.CancelButton = keepBtn
 
+            ThemedDialogStyler.Apply(dialog)
             Return dialog.ShowDialog(Me) = DialogResult.Yes
         End Using
     End Function
@@ -3484,27 +3494,27 @@ Public Class Staff
 
     Private Sub confirmButton_Click(sender As Object, e As EventArgs) Handles confirmButton.Click
         If CurrentUserID <= 0 Then
-            MessageBox.Show("No signed-in staff account is associated with this transaction. Sign in again before checkout.", "Checkout", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("No signed-in staff account is associated with this transaction. Sign in again before checkout.", "Checkout", MessageBoxButtons.OK, MessageBoxIcon.Error)
             Return
         End If
 
         Dim usesElectronicPayment = IsElectronicPaymentSelected()
         If usesElectronicPayment AndAlso String.IsNullOrWhiteSpace(wholesalePaymentReferenceBox.Text) Then
-            MessageBox.Show("Enter the e-payment reference number before confirming.", "Payment Reference Required", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            ThemedMessageBox.Show("Enter the e-payment reference number before confirming.", "Payment Reference Required", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             wholesalePaymentReferenceBox.Focus()
             Return
         End If
 
         Dim cash As Decimal = 0D
         If Not usesElectronicPayment AndAlso Not Decimal.TryParse(cashTextBox.Text, NumberStyles.Number, CultureInfo.CurrentCulture, cash) Then
-            MessageBox.Show("Enter a valid cash amount.", "Checkout", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            ThemedMessageBox.Show("Enter a valid cash amount.", "Checkout", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             cashTextBox.Focus()
             Return
         End If
 
         If Not checkoutModeIsWholesale AndAlso customerTypeCombo.SelectedIndex > 0 AndAlso
            (String.IsNullOrWhiteSpace(customerNameTextBox.Text) OrElse String.IsNullOrWhiteSpace(idNumberTextBox.Text)) Then
-            MessageBox.Show("Enter the customer's name and ID number for the selected customer type.", "Customer Details Required", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            ThemedMessageBox.Show("Enter the customer's name and ID number for the selected customer type.", "Customer Details Required", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             If String.IsNullOrWhiteSpace(customerNameTextBox.Text) Then
                 customerNameTextBox.Focus()
             Else
@@ -3518,7 +3528,7 @@ Public Class Staff
         Dim totalDue = subtotal - discount
         If usesElectronicPayment Then cash = totalDue
         If cash < totalDue Then
-            MessageBox.Show("Insufficient cash received. Total due is P " & totalDue.ToString("N2"), "Checkout", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            ThemedMessageBox.Show("Insufficient cash received. Total due is P " & totalDue.ToString("N2"), "Checkout", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             Return
         End If
 
@@ -3570,7 +3580,7 @@ Public Class Staff
             saleId = New SalesRepository().SaveSale(sale)
         Catch ex As Exception
             Dim insufficientStock = ex.Message.StartsWith("Insufficient Saleable Stock:", StringComparison.OrdinalIgnoreCase)
-            MessageBox.Show("The transaction was not saved, so the cart is still available. " & ex.Message,
+            ThemedMessageBox.Show("The transaction was not saved, so the cart is still available. " & ex.Message,
                             If(insufficientStock, "Insufficient Saleable Stock", "Checkout failed"),
                             MessageBoxButtons.OK,
                             If(insufficientStock, MessageBoxIcon.Warning, MessageBoxIcon.Error))
@@ -3585,7 +3595,7 @@ Public Class Staff
         Try
             receiptPdfPath = CreateReceiptPdf(receiptNumber, saleDate, receiptLines)
         Catch ex As Exception
-            MessageBox.Show("The sale was saved, but its PDF receipt could not be created. Use Print Receipt to try again. " & ex.Message,
+            ThemedMessageBox.Show("The sale was saved, but its PDF receipt could not be created. Use Print Receipt to try again. " & ex.Message,
                             "Receipt PDF", MessageBoxButtons.OK, MessageBoxIcon.Warning)
         End Try
         ShowPaymentSuccessDialog(saleId, receiptNumber, saleMode, subtotal, discount, totalDue, cash, cash - totalDue, receiptPdfPath, saleDate, receiptLines, usesElectronicPayment)
@@ -3689,6 +3699,7 @@ Public Class Staff
             dialog.Controls.Add(doneButton)
             dialog.Controls.Add(printButton)
             dialog.AcceptButton = doneButton
+            ThemedDialogStyler.Apply(dialog)
             dialog.ShowDialog(Me)
         End Using
     End Sub
@@ -4244,7 +4255,7 @@ Public Class Staff
             End If
             Process.Start(New ProcessStartInfo(path) With {.UseShellExecute = True})
         Catch ex As Exception
-            MessageBox.Show("Unable to open the PDF receipt: " & ex.Message, "Print Receipt", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Unable to open the PDF receipt: " & ex.Message, "Print Receipt", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 

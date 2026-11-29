@@ -639,16 +639,17 @@ Public Class Admin
         Dim firstCardsTop = dateTop + 36
         Dim summaryHeight = 118
         Dim rowGap = 12
-        Dim chartHeight = Math.Max(220, CInt(Me.ClientSize.Height * 0.3))
-        Dim bottomHeight = Math.Max(155, CInt(Me.ClientSize.Height * 0.18))
         Dim availableWidth = Math.Max(1, dashboardView.ClientSize.Width - left - rightMargin)
         Dim secondCardsTop = firstCardsTop + summaryHeight + rowGap
         Dim chartTop = secondCardsTop + summaryHeight + rowGap
+        Dim panelHeightBudget = Math.Max(1, dashboardView.ClientSize.Height - chartTop - rowGap - 20)
+        Dim preferredChartHeight = Math.Max(220, CInt(Me.ClientSize.Height * 0.3))
+        Dim chartHeight = Math.Max(1, Math.Min(preferredChartHeight, CInt(panelHeightBudget * 0.58)))
+        Dim bottomHeight = Math.Max(1, panelHeightBudget - chartHeight)
         Dim bottomTop = chartTop + chartHeight + rowGap
-        Dim requiredHeight = bottomTop + bottomHeight + 20
 
-        dashboardView.AutoScroll = dashboardView.ClientSize.Height < requiredHeight
-        dashboardView.AutoScrollMinSize = If(dashboardView.AutoScroll, New Size(availableWidth + left + rightMargin, requiredHeight), Size.Empty)
+        dashboardView.AutoScroll = False
+        dashboardView.AutoScrollMinSize = Size.Empty
         dashboardDateLabel.SetBounds(left + cardInset, dateTop, 244, 28)
 
         Dim cellWidth = availableWidth / 4.0R
@@ -1254,7 +1255,7 @@ Public Class Admin
             salesReportTotalLabel.Text = "TOTAL SALES: ₱" & total.ToString("N2", CultureInfo.CurrentCulture)
             UpdateSalesReportEmptyState()
         Catch ex As Exception
-            MessageBox.Show("Could not load the sales report. " & ex.Message, "Sales Report", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not load the sales report. " & ex.Message, "Sales Report", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
@@ -1372,7 +1373,7 @@ Public Class Admin
             Staff.CreateReportPdf(outputPath, lines)
             Process.Start(New ProcessStartInfo(outputPath) With {.UseShellExecute = True})
         Catch ex As Exception
-            MessageBox.Show("Unable to create or open the sales report PDF. " & ex.Message, "Sales Report", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Unable to create or open the sales report PDF. " & ex.Message, "Sales Report", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
@@ -1407,7 +1408,7 @@ Public Class Admin
         Try
             Dim details = New SalesRepository().GetSaleReceiptDetails(saleId)
             If details.Rows.Count = 0 Then
-                MessageBox.Show("The transaction details could not be found.", "Transaction Details", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                ThemedMessageBox.Show("The transaction details could not be found.", "Transaction Details", MessageBoxButtons.OK, MessageBoxIcon.Information)
                 Return
             End If
 
@@ -1597,7 +1598,7 @@ Public Class Admin
                             Dim path = Staff.CreateReceiptPdf(receiptNumber, saleDate, receiptLines)
                             Process.Start(New ProcessStartInfo(path) With {.UseShellExecute = True})
                         Catch ex As Exception
-                            MessageBox.Show("Unable to create or open the receipt PDF. " & ex.Message, "Print Receipt", MessageBoxButtons.OK, MessageBoxIcon.Error)
+                            ThemedMessageBox.Show("Unable to create or open the receipt PDF. " & ex.Message, "Print Receipt", MessageBoxButtons.OK, MessageBoxIcon.Error)
                         End Try
                     End Sub
                 footer.Controls.Add(printButton)
@@ -1606,10 +1607,11 @@ Public Class Admin
                 dialog.Controls.Add(footer)
                 dialog.Controls.Add(header)
                 dialog.AcceptButton = closeButton
+                ThemedDialogStyler.Apply(dialog)
                 dialog.ShowDialog(Me)
             End Using
         Catch ex As Exception
-            MessageBox.Show("Could not load transaction details. " & ex.Message, "Transaction Details", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not load transaction details. " & ex.Message, "Transaction Details", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
@@ -1726,7 +1728,7 @@ Public Class Admin
             card3Value.Text = "P " & summary.WholesaleSales.ToString("N2")
             card3Footer.Text = summary.WholesaleTransactions.ToString() & " Transactions"
         Catch ex As Exception
-            MessageBox.Show("Could not load sales totals. " & ex.Message, "Sales dashboard", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not load sales totals. " & ex.Message, "Sales dashboard", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
 
         Try
@@ -1756,7 +1758,7 @@ Public Class Admin
             dashboardExpired = expiredCount
             dashboardNearExpiry = nearExpiryCount
         Catch ex As Exception
-            MessageBox.Show("Could not load inventory totals. " & ex.Message, "Inventory dashboard", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not load inventory totals. " & ex.Message, "Inventory dashboard", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
 
         Try
@@ -1787,7 +1789,7 @@ Public Class Admin
             ApplyInventoryFilters()
 
         Catch ex As Exception
-            MessageBox.Show("Failed to load inventory: " & ex.Message, "Database Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Failed to load inventory: " & ex.Message, "Database Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
@@ -2136,7 +2138,7 @@ Public Class Admin
         Try
             batches = manager.GetProductBatches(productId)
         Catch ex As Exception
-            MessageBox.Show("Could not load batch details. " & ex.Message, "Product details", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not load batch details. " & ex.Message, "Product details", MessageBoxButtons.OK, MessageBoxIcon.Error)
             Return
         End Try
 
@@ -2280,7 +2282,7 @@ Public Class Admin
                 If e.RowIndex < 0 OrElse e.ColumnIndex <> removeColumn.Index Then Return
                 Dim rowView = TryCast(batchGrid.Rows(e.RowIndex).DataBoundItem, DataRowView)
                 If rowView Is Nothing OrElse Convert.ToDateTime(rowView.Row("Expiry Date")).Date > Date.Today Then Return
-                MessageBox.Show("Expired batches remain in inventory for historical tracking. No stock or batch record was changed.",
+                ThemedMessageBox.Show("Expired batches remain in inventory for historical tracking. No stock or batch record was changed.",
                                 "Batch retained", MessageBoxButtons.OK, MessageBoxIcon.Information)
             End Sub
         batchSection.Controls.Add(batchGrid)
@@ -2316,12 +2318,12 @@ Public Class Admin
                     "Deactivate this product? It will remain in inventory but staff will no longer be able to sell it.")
                 Dim dialogTitle = If(makeActive, "Confirm reactivation", "Confirm deactivation")
                 Dim dialogIcon = If(makeActive, MessageBoxIcon.Question, MessageBoxIcon.Warning)
-                If MessageBox.Show(confirmation, dialogTitle, MessageBoxButtons.YesNo, dialogIcon) <> DialogResult.Yes Then Return
+                If ThemedMessageBox.Show(confirmation, dialogTitle, MessageBoxButtons.YesNo, dialogIcon) <> DialogResult.Yes Then Return
                 Dim enteredPin = PromptForPin(details)
                 If enteredPin Is Nothing Then Return
                 Try
                     If Not manager.VerifyUserPin(CurrentUserID, enteredPin) Then
-                        MessageBox.Show("The PIN is incorrect or no PIN is set for your account.", "PIN verification", MessageBoxButtons.OK, MessageBoxIcon.Error)
+                        ThemedMessageBox.Show("The PIN is incorrect or no PIN is set for your account.", "PIN verification", MessageBoxButtons.OK, MessageBoxIcon.Error)
                         Return
                     End If
                     If manager.SetProductActive(productId, makeActive) Then
@@ -2329,12 +2331,12 @@ Public Class Admin
                             "Product reactivated and available for staff to sell.",
                             "Product deactivated. It remains visible in inventory and is now unavailable to staff.")
                         Dim successTitle = If(makeActive, "Product reactivated", "Product deactivated")
-                        MessageBox.Show(successMessage, successTitle, MessageBoxButtons.OK, MessageBoxIcon.Information)
+                        ThemedMessageBox.Show(successMessage, successTitle, MessageBoxButtons.OK, MessageBoxIcon.Information)
                         details.Close()
                         LoadInventoryData()
                     End If
                 Catch ex As Exception
-                    MessageBox.Show("Could not deactivate this product. " & ex.Message, "Update failed", MessageBoxButtons.OK, MessageBoxIcon.Error)
+                    ThemedMessageBox.Show("Could not deactivate this product. " & ex.Message, "Update failed", MessageBoxButtons.OK, MessageBoxIcon.Error)
                 End Try
             End Sub
         footer.Controls.Add(productActivityButton)
@@ -2343,6 +2345,7 @@ Public Class Admin
         details.Controls.Add(footer)
         productActivityButton.Location = New Point(18, 14)
         productActivityButton.Anchor = AnchorStyles.Left Or AnchorStyles.Top
+        ThemedDialogStyler.Apply(details)
         details.ShowDialog(Me)
     End Sub
 
@@ -2435,7 +2438,7 @@ Public Class Admin
             AddHandler okButton.Click,
                 Sub(s, e)
                     If String.IsNullOrWhiteSpace(pinBox.Text) Then
-                        MessageBox.Show("Please enter your PIN.", "Verify PIN", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        ThemedMessageBox.Show("Please enter your PIN.", "Verify PIN", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                         pinBox.Focus()
                         Return
                     End If
@@ -2450,6 +2453,7 @@ Public Class Admin
             prompt.Controls.Add(header)
             prompt.AcceptButton = okButton
             prompt.CancelButton = cancelButton
+            ThemedDialogStyler.Apply(prompt)
             If prompt.ShowDialog(owner) = DialogResult.OK Then Return pinBox.Text
         End Using
         Return Nothing
@@ -2679,7 +2683,7 @@ Public Class Admin
             PopulatePriceManagerCategoryFilter()
             RenderPriceManagerProducts()
         Catch ex As Exception
-            MessageBox.Show("Could not load product prices. " & ex.Message, "Price Manager", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not load product prices. " & ex.Message, "Price Manager", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
@@ -3058,7 +3062,7 @@ Public Class Admin
                     Dim wholesalePrice As Decimal
                     If Not Decimal.TryParse(retailBox.Text, NumberStyles.Currency, CultureInfo.CurrentCulture, retailPrice) OrElse retailPrice < 0D OrElse
                        Not Decimal.TryParse(wholesaleBox.Text, NumberStyles.Currency, CultureInfo.CurrentCulture, wholesalePrice) OrElse wholesalePrice < 0D Then
-                        MessageBox.Show("Enter valid non-negative prices.", "Invalid price", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        ThemedMessageBox.Show("Enter valid non-negative prices.", "Invalid price", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                         Return
                     End If
                     Dim pricesChanged = retailPrice <> originalRetail OrElse wholesalePrice <> originalWholesale
@@ -3105,9 +3109,10 @@ Public Class Admin
                         prompt.DialogResult = DialogResult.OK
                         prompt.Close()
                     Catch ex As Exception
-                        MessageBox.Show("Could not update prices. " & ex.Message, "Price update failed", MessageBoxButtons.OK, MessageBoxIcon.Error)
+                        ThemedMessageBox.Show("Could not update prices. " & ex.Message, "Price update failed", MessageBoxButtons.OK, MessageBoxIcon.Error)
                     End Try
                 End Sub
+            ThemedDialogStyler.Apply(prompt)
             If prompt.ShowDialog(Me) = DialogResult.OK Then RenderPriceManagerProducts()
         End Using
     End Sub
@@ -3142,6 +3147,7 @@ Public Class Admin
             confirmation.Controls.Add(cancelButton)
             confirmation.AcceptButton = confirmButton
             confirmation.CancelButton = cancelButton
+            ThemedDialogStyler.Apply(confirmation)
             Return confirmation.ShowDialog(owner) = DialogResult.Yes
         End Using
     End Function
@@ -3150,7 +3156,7 @@ Public Class Admin
         AddHandler dialog.Paint,
             Sub(sender, e)
                 If dialog.ClientSize.Width < 2 OrElse dialog.ClientSize.Height < 2 Then Return
-                Using borderPen As New Pen(Color.Black, 1.0F)
+                Using borderPen As New Pen(Color.FromArgb(211, 226, 218), 1.0F)
                     e.Graphics.DrawRectangle(borderPen, 0, 0, dialog.ClientSize.Width - 1, dialog.ClientSize.Height - 1)
                 End Using
             End Sub
@@ -3404,7 +3410,7 @@ Public Class Admin
             Dim total As Decimal = rows.AsEnumerable().Sum(Function(row) If(row.IsNull("Total Sales Revenue"), 0D, Convert.ToDecimal(row("Total Sales Revenue"))))
             empSalesReportTotalLabel.Text = "TOTAL SALES: ₱" & total.ToString("N2", CultureInfo.CurrentCulture)
         Catch ex As Exception
-            MessageBox.Show("Could not load the employee sales report. " & ex.Message, "Sales Report", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not load the employee sales report. " & ex.Message, "Sales Report", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
@@ -3470,7 +3476,7 @@ Public Class Admin
             Staff.CreateReportPdf(outputPath, lines)
             Process.Start(New ProcessStartInfo(outputPath) With {.UseShellExecute = True})
         Catch ex As Exception
-            MessageBox.Show("Unable to create or open the employee sales report PDF. " & ex.Message, "Print Report", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Unable to create or open the employee sales report PDF. " & ex.Message, "Print Report", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
@@ -3653,7 +3659,7 @@ Public Class Admin
             Dim total As Decimal = filteredRows.AsEnumerable().Sum(Function(row) If(row.IsNull("Amount"), 0D, Convert.ToDecimal(row("Amount"))))
             expReportTotalLabel.Text = "TOTAL EXPENSES: ₱" & total.ToString("N2", CultureInfo.CurrentCulture)
         Catch ex As Exception
-            MessageBox.Show("Could not load expenses. " & ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not load expenses. " & ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
@@ -3710,7 +3716,7 @@ Public Class Admin
 
             AddHandler btnSave.Click, Sub(s, ev)
                                           If numAmount.Value <= 0 Then
-                                              MessageBox.Show("Please enter an amount greater than 0.", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                                              ThemedMessageBox.Show("Please enter an amount greater than 0.", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                                               numAmount.Focus()
                                               Return
                                           End If
@@ -3726,6 +3732,7 @@ Public Class Admin
             modal.AcceptButton = btnSave
             modal.CancelButton = btnCancel
 
+            ThemedDialogStyler.Apply(modal)
             If modal.ShowDialog(Me) = DialogResult.OK Then
                 LoadExpenseReportRows()
                 LoadDashboardStats()
@@ -4097,7 +4104,7 @@ Public Class Admin
             finReportTotalLabel.Text = String.Format(CultureInfo.CurrentCulture, "GROSS REVENUE: ₱{0:N2}   |   EXPENSES: ₱{1:N2}   |   NET PROFIT: ₱{2:N2}", gross, expenses, netProfit)
             finReportTotalLabel.ForeColor = If(netProfit < 0D, Color.DarkRed, darkGreen)
         Catch ex As Exception
-            MessageBox.Show("Could not load financial report. " & ex.Message, "Financial Report", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not load financial report. " & ex.Message, "Financial Report", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
@@ -4140,7 +4147,7 @@ Public Class Admin
             Staff.CreateReportPdf(outputPath, lines)
             Process.Start(New ProcessStartInfo(outputPath) With {.UseShellExecute = True})
         Catch ex As Exception
-            MessageBox.Show("Unable to export PDF report: " & ex.Message, "Print Report", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Unable to export PDF report: " & ex.Message, "Print Report", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
@@ -4152,7 +4159,7 @@ Public Class Admin
             categories = pm.GetActiveCategories()
             suppliers = pm.GetActiveSuppliers()
         Catch ex As Exception
-            MessageBox.Show("Could not load categories or suppliers: " & ex.Message, "Add Product", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ThemedMessageBox.Show("Could not load categories or suppliers: " & ex.Message, "Add Product", MessageBoxButtons.OK, MessageBoxIcon.Error)
             Return
         End Try
 
@@ -4288,7 +4295,7 @@ Public Class Admin
                        String.IsNullOrWhiteSpace(txtBrand.Text) OrElse String.IsNullOrWhiteSpace(txtGeneric.Text) OrElse
                        String.IsNullOrWhiteSpace(txtCpr.Text) OrElse String.IsNullOrWhiteSpace(txtDosage.Text) OrElse
                        String.IsNullOrWhiteSpace(txtUnit.Text) OrElse String.IsNullOrWhiteSpace(txtMfg.Text) Then
-                        MessageBox.Show("Please complete all required (*) fields.", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        ThemedMessageBox.Show("Please complete all required (*) fields.", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                         Return
                     End If
                     pm.AddProduct(
@@ -4315,6 +4322,7 @@ Public Class Admin
             modal.AcceptButton = btnSave
             modal.CancelButton = btnCancel
 
+            ThemedDialogStyler.Apply(modal)
             If modal.ShowDialog(Me) = DialogResult.OK Then
                 LoadInventoryData()
                 LoadDashboardStats()

@@ -165,7 +165,7 @@ Public Class ExpiryManagementForm
             ExpiryMonitorSettings.SaveNearExpiryDays(CInt(thresholdInput.Value))
             LoadBatches()
         Catch ex As Exception
-            MessageBox.Show("Could not save the expiry threshold. " & ex.Message,
+            ThemedMessageBox.Show("Could not save the expiry threshold. " & ex.Message,
                             "Expiry monitor settings", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
@@ -181,7 +181,7 @@ Public Class ExpiryManagementForm
         Catch ex As Exception
             batchGrid.DataSource = Nothing
             statusLabel.Text = "Load failed"
-            MessageBox.Show("Could not load expiry batches. " & ex.Message,
+            ThemedMessageBox.Show("Could not load expiry batches. " & ex.Message,
                             "Expiry monitor", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
@@ -266,9 +266,9 @@ Public Class ExpiryManagementForm
     End Function
 
     Private Function PromptQuantityAndReason(actionName As String, ByRef quantity As Integer, ByRef reason As String) As Boolean
-        Dim quantityText = Microsoft.VisualBasic.Interaction.InputBox("Enter the quantity for " & actionName & ".", actionName)
+        Dim quantityText = ThemedInputDialog.ShowInput(Me, actionName, "Enter the quantity for " & actionName & ".")
         If Not Integer.TryParse(quantityText, quantity) OrElse quantity < 1 Then Return False
-        reason = Microsoft.VisualBasic.Interaction.InputBox("Enter the reason for " & actionName & ".", actionName).Trim()
+        reason = ThemedInputDialog.ShowInput(Me, actionName, "Enter the reason for " & actionName & ".").Trim()
         Return Not String.IsNullOrWhiteSpace(reason)
     End Function
 
@@ -317,9 +317,9 @@ Public Class ExpiryManagementForm
         If view Is Nothing OrElse Not String.Equals(Convert.ToString(view.Row("Status")), "Pending", StringComparison.OrdinalIgnoreCase) Then Return
         Dim actionType = Convert.ToString(view.Row("Action"))
         Dim quantity = Convert.ToInt32(view.Row("Quantity"))
-        If MessageBox.Show("Confirm this " & actionType & " for " & quantity.ToString() & " units? The confirmed quantity will be deducted from the batch and recorded in its history.",
+        If ThemedMessageBox.Show("Confirm this " & actionType & " for " & quantity.ToString() & " units? The confirmed quantity will be deducted from the batch and recorded in its history.",
                            "Confirm batch action", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) <> DialogResult.Yes Then Return
-        Dim note = Microsoft.VisualBasic.Interaction.InputBox("Optional confirmation note.", "Confirm batch action")
+        Dim note = ThemedInputDialog.ShowInput(Me, "Confirm batch action", "Optional confirmation note.")
         Try
             Dim repository As New BatchControlRepository()
             repository.ConfirmBatchAction(actionId.Value, note)
@@ -333,7 +333,7 @@ Public Class ExpiryManagementForm
     Private Sub CancelSelectedAction_Click(sender As Object, e As EventArgs)
         Dim actionId = SelectedRowId(actionGrid, "Action ID")
         If Not actionId.HasValue Then Return
-        Dim reason = Microsoft.VisualBasic.Interaction.InputBox("Enter the reason for cancelling this pending action.", "Cancel batch action").Trim()
+        Dim reason = ThemedInputDialog.ShowInput(Me, "Cancel batch action", "Enter the reason for cancelling this pending action.").Trim()
         If String.IsNullOrWhiteSpace(reason) Then Return
         Try
             Dim repository As New BatchControlRepository()
@@ -349,7 +349,7 @@ Public Class ExpiryManagementForm
         If Not quarantineId.HasValue Then Return
         Dim view = TryCast(quarantineGrid.CurrentRow.DataBoundItem, DataRowView)
         If view Is Nothing OrElse Not String.Equals(Convert.ToString(view.Row("Status")), "Active", StringComparison.OrdinalIgnoreCase) Then Return
-        Dim reason = Microsoft.VisualBasic.Interaction.InputBox("Enter the reason for releasing this quarantine.", "Release quarantine").Trim()
+        Dim reason = ThemedInputDialog.ShowInput(Me, "Release quarantine", "Enter the reason for releasing this quarantine.").Trim()
         If String.IsNullOrWhiteSpace(reason) Then Return
         Try
             Dim repository As New BatchControlRepository()
@@ -361,7 +361,7 @@ Public Class ExpiryManagementForm
     End Sub
 
     Private Sub ShowWorkflowError(ex As Exception)
-        MessageBox.Show("The batch action was not completed. " & ex.Message,
+        ThemedMessageBox.Show("The batch action was not completed. " & ex.Message,
                         "Batch controls", MessageBoxButtons.OK, MessageBoxIcon.Error)
     End Sub
 End Class
