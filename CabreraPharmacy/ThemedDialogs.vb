@@ -40,18 +40,27 @@ Public Module ThemedMessageBox
         ' Capture the active form before creating the modal dialog. Many validation
         ' alerts call this helper without explicitly passing an owner.
         Dim ownerForm = TryCast(owner, Form)
+        If ownerForm IsNot Nothing AndAlso Not ownerForm.TopLevel Then
+            ownerForm = TryCast(ownerForm.TopLevelControl, Form)
+        End If
         If ownerForm Is Nothing Then ownerForm = Form.ActiveForm
+        If ownerForm IsNot Nothing AndAlso String.Equals(ownerForm.Name, "themedDialogDimOverlay", StringComparison.Ordinal) Then
+            ownerForm = ownerForm.Owner
+        End If
+        If ownerForm IsNot Nothing AndAlso Not ownerForm.TopLevel Then
+            ownerForm = TryCast(ownerForm.TopLevelControl, Form)
+        End If
         If ownerForm Is Nothing Then
             For i As Integer = Application.OpenForms.Count - 1 To 0 Step -1
                 Dim candidate = Application.OpenForms(i)
-                If candidate IsNot Nothing AndAlso Not candidate.IsDisposed AndAlso candidate.Visible AndAlso
+                If candidate IsNot Nothing AndAlso Not candidate.IsDisposed AndAlso candidate.Visible AndAlso candidate.TopLevel AndAlso
                    Not String.Equals(candidate.Name, "themedDialogDimOverlay", StringComparison.Ordinal) Then
                     ownerForm = candidate
                     Exit For
                 End If
             Next
         End If
-        Dim dialogOwner As IWin32Window = If(owner, ownerForm)
+        Dim dialogOwner As IWin32Window = If(ownerForm, owner)
         Dim titleText = If(String.IsNullOrWhiteSpace(caption), "Notice", caption)
         Dim messageText = If(message, String.Empty)
         Const dialogWidth As Integer = 460
@@ -437,16 +446,49 @@ Public Module ThemedDialogStyler
         ApplyButtonStyles(dialog.Controls)
     End Sub
 
+    Private ReadOnly attachedDialogs As New System.Runtime.CompilerServices.ConditionalWeakTable(Of Form, Object)()
+
+    Private NotInheritable Class DimOverlayForm
+        Inherits Form
+
+        Protected Overrides ReadOnly Property ShowWithoutActivation As Boolean
+            Get
+                Return True
+            End Get
+        End Property
+
+        Protected Overrides ReadOnly Property CreateParams As CreateParams
+            Get
+                Dim cp = MyBase.CreateParams
+                Const WS_EX_TRANSPARENT As Integer = &H20
+                Const WS_EX_TOOLWINDOW As Integer = &H80
+                Const WS_EX_NOACTIVATE As Integer = &H8000000
+                cp.ExStyle = cp.ExStyle Or WS_EX_TRANSPARENT Or WS_EX_TOOLWINDOW Or WS_EX_NOACTIVATE
+                Return cp
+            End Get
+        End Property
+    End Class
+
     Public Sub AttachDimOverlay(dialog As Form, Optional ownerHint As Form = Nothing)
         If dialog Is Nothing Then Return
+        Dim marker As Object = Nothing
+        If attachedDialogs.TryGetValue(dialog, marker) Then Return
+        attachedDialogs.Add(dialog, New Object())
+
         Dim originalOwner = ownerHint
         AddHandler dialog.Shown,
             Sub(sender, e)
                 If dialog.IsDisposed OrElse Not dialog.Visible Then Return
                 Dim owner = If(dialog.Owner, originalOwner)
+                If owner IsNot Nothing AndAlso String.Equals(owner.Name, "themedDialogDimOverlay", StringComparison.Ordinal) Then
+                    owner = owner.Owner
+                End If
+                If owner IsNot Nothing AndAlso Not owner.TopLevel Then
+                    owner = TryCast(owner.TopLevelControl, Form)
+                End If
                 If owner Is Nothing OrElse owner Is dialog OrElse owner.IsDisposed OrElse Not owner.Visible Then Return
 
-                Dim overlay As New Form With {
+                Dim overlay As New DimOverlayForm With {
                     .Name = "themedDialogDimOverlay",
                     .FormBorderStyle = FormBorderStyle.None,
                     .ShowInTaskbar = False,
@@ -454,12 +496,18 @@ Public Module ThemedDialogStyler
                     .Bounds = owner.Bounds,
                     .BackColor = Color.Black,
                     .Opacity = 0.36,
-                    .ShowIcon = False,
-                    .Enabled = False
+                    .ShowIcon = False
                 }
                 Dim syncBounds As EventHandler = Sub(syncSender, syncArgs)
                                                      If Not owner.IsDisposed AndAlso Not overlay.IsDisposed Then overlay.Bounds = owner.Bounds
                                                  End Sub
+                Dim keepDialogInFront As EventHandler =
+                    Sub(focusSender, focusArgs)
+                        If Not dialog.IsDisposed AndAlso dialog.Visible Then
+                            dialog.BringToFront()
+                            dialog.Activate()
+                        End If
+                    End Sub
                 Dim cleanupOverlay As Action =
                     Sub()
                         Try
@@ -478,12 +526,18 @@ Public Module ThemedDialogStyler
 
                 AddHandler owner.Move, syncBounds
                 AddHandler owner.Resize, syncBounds
+                AddHandler overlay.Activated, keepDialogInFront
+                AddHandler overlay.Click, keepDialogInFront
                 AddHandler dialog.FormClosed, Sub(closeSender, closeArgs) cleanupOverlay()
                 AddHandler dialog.Disposed, Sub(disposeSender, disposeArgs) cleanupOverlay()
 
-                overlay.Show(owner)
-                dialog.BringToFront()
-                dialog.Activate()
+                Try
+                    overlay.Show(owner)
+                    dialog.BringToFront()
+                    dialog.Activate()
+                Catch
+                    cleanupOverlay()
+                End Try
             End Sub
     End Sub
 
