@@ -238,20 +238,13 @@ Public Class Staff
     Private transactionFiltersPanel As Panel
     Private inventoryWarningsLabel As Label
     Private products As DataTable
+    Private posFilteredRows As New List(Of DataRow)()
     Private currentProduct As DataRow
     Private isWholesale As Boolean
     Private checkoutModeIsWholesale As Boolean
     Private clearClickedSelection As Boolean
     Private selectedParentCategory As String = "All"
     Private updatingCategoryFilter As Boolean
-    Private Const PosPageSize As Integer = 150
-    Private posCurrentPage As Integer = 1
-    Private posTotalPages As Integer = 1
-    Private posPaginationBar As Panel
-    Private posShowingLabel As Label
-    Private posPrevPageButton As Button
-    Private posNextPageButton As Button
-    Private posPageInfoLabel As Label
     Private posSearchDebounceTimer As System.Windows.Forms.Timer
     Private wholesaleCustomerGrid As DataGridView
     Private wholesaleCustomerSearchBox As TextBox
@@ -283,18 +276,13 @@ Public Class Staff
 
     ' Restock View Controls
     Private restockGrid As DataGridView
+    Private restockFilteredRows As New List(Of DataRow)()
+    Private suppressRestockSelectionRefresh As Boolean = False
     Private restockBatchesGrid As DataGridView
     Private restockSearchBox As TextBox
     Private restockAllFilterBtn As Button
     Private restockLowFilterBtn As Button
     Private restockFilterLowStockOnly As Boolean = False
-    Private Const RestockPageSize As Integer = 150
-    Private restockCurrentPage As Integer = 1
-    Private restockTotalPages As Integer = 1
-    Private restockShowingLabel As Label
-    Private restockPrevPageButton As Button
-    Private restockNextPageButton As Button
-    Private restockPageInfoLabel As Label
     Private restockSearchDebounceTimer As System.Windows.Forms.Timer
     Private restockSelectedProductId As Integer = 0
     Private restockSelectedTitleLabel As Label
@@ -858,7 +846,7 @@ Public Class Staff
         Dim resultsLayout As New TableLayoutPanel With {
             .Dock = DockStyle.Fill,
             .ColumnCount = 1,
-            .RowCount = 3,
+            .RowCount = 2,
             .BackColor = Color.White,
             .Margin = Padding.Empty,
             .Padding = Padding.Empty
@@ -866,69 +854,39 @@ Public Class Staff
         resultsLayout.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
         resultsLayout.RowStyles.Add(New RowStyle(SizeType.Absolute, 50.0F))
         resultsLayout.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
-        resultsLayout.RowStyles.Add(New RowStyle(SizeType.Absolute, 34.0F))
         resultsGrid.Dock = DockStyle.Fill
         resultsGrid.Margin = Padding.Empty
+        resultsGrid.AutoGenerateColumns = False
+        resultsGrid.VirtualMode = True
+        resultsGrid.Columns.Clear()
+        For Each colDef In {
+            Tuple.Create("Item Placement", 95.0F),
+            Tuple.Create("Generic Name", 130.0F),
+            Tuple.Create("Brand Name", 100.0F),
+            Tuple.Create("Form", 100.0F),
+            Tuple.Create("Strength", 100.0F),
+            Tuple.Create("Type", 100.0F),
+            Tuple.Create("Price", 100.0F)
+        }
+            Dim col As New DataGridViewTextBoxColumn With {
+                .Name = colDef.Item1,
+                .HeaderText = colDef.Item1,
+                .ReadOnly = True,
+                .FillWeight = colDef.Item2,
+                .SortMode = DataGridViewColumnSortMode.NotSortable
+            }
+            If colDef.Item1 = "Price" Then
+                col.DefaultCellStyle.Format = "'P' #,##0.00"
+            End If
+            resultsGrid.Columns.Add(col)
+        Next
         EnableStaffDoubleBuffering(resultsGrid)
-
-        posPaginationBar = New Panel With {
-            .Dock = DockStyle.Fill,
-            .BackColor = Color.White,
-            .Margin = Padding.Empty,
-            .Padding = New Padding(2, 2, 2, 0)
-        }
-        posShowingLabel = New Label With {
-            .Dock = DockStyle.Fill,
-            .Font = New Font("Segoe UI", 8.0F),
-            .ForeColor = Color.FromArgb(95, 108, 121),
-            .TextAlign = ContentAlignment.MiddleLeft
-        }
-        Dim posPager As New FlowLayoutPanel With {
-            .Dock = DockStyle.Right,
-            .AutoSize = True,
-            .WrapContents = False,
-            .FlowDirection = FlowDirection.LeftToRight,
-            .BackColor = Color.White,
-            .Padding = New Padding(0, 2, 0, 0),
-            .Margin = Padding.Empty
-        }
-        posPrevPageButton = CreateStaffPaginationButton("◀ Prev")
-        posPageInfoLabel = New Label With {
-            .Text = "Page 1 of 1",
-            .AutoSize = True,
-            .Font = New Font("Segoe UI", 8.0F, FontStyle.Bold),
-            .ForeColor = Color.FromArgb(55, 68, 80),
-            .Padding = New Padding(6, 5, 6, 0),
-            .Margin = Padding.Empty
-        }
-        posNextPageButton = CreateStaffPaginationButton("Next ▶")
-        posPager.Controls.Add(posPrevPageButton)
-        posPager.Controls.Add(posPageInfoLabel)
-        posPager.Controls.Add(posNextPageButton)
-        posPaginationBar.Controls.Add(posShowingLabel)
-        posPaginationBar.Controls.Add(posPager)
-        posPaginationBar.Controls.Add(New Panel With {.Dock = DockStyle.Top, .Height = 1, .BackColor = Color.FromArgb(230, 236, 232)})
-
-        AddHandler posPrevPageButton.Click,
-            Sub(s, e)
-                If posCurrentPage > 1 Then
-                    posCurrentPage -= 1
-                    If products IsNot Nothing Then BindSearchResults(products, preservePage:=True)
-                End If
-            End Sub
-        AddHandler posNextPageButton.Click,
-            Sub(s, e)
-                If posCurrentPage < posTotalPages Then
-                    posCurrentPage += 1
-                    If products IsNot Nothing Then BindSearchResults(products, preservePage:=True)
-                End If
-            End Sub
+        AddHandler resultsGrid.CellValueNeeded, AddressOf ResultsGrid_CellValueNeeded
 
         posSearchDebounceTimer = New System.Windows.Forms.Timer With {.Interval = 220}
         AddHandler posSearchDebounceTimer.Tick,
             Sub(s, e)
                 posSearchDebounceTimer.Stop()
-                posCurrentPage = 1
                 If products IsNot Nothing Then BindSearchResults(products)
             End Sub
 
@@ -936,7 +894,6 @@ Public Class Staff
         resultsPanel.Padding = New Padding(10, 8, 10, 10)
         resultsLayout.Controls.Add(searchPanel, 0, 0)
         resultsLayout.Controls.Add(resultsGrid, 0, 1)
-        resultsLayout.Controls.Add(posPaginationBar, 0, 2)
         resultsPanel.Controls.Add(resultsLayout)
 
         transactionLeftLayout.SuspendLayout()
@@ -962,30 +919,6 @@ Public Class Staff
         Catch
         End Try
     End Sub
-
-    Private Function CreateStaffPaginationButton(caption As String) As Button
-        Dim btn As New Button With {
-            .Text = caption,
-            .Size = New Size(72, 26),
-            .FlatStyle = FlatStyle.Flat,
-            .BackColor = Color.FromArgb(235, 246, 240),
-            .ForeColor = darkGreen,
-            .Font = New Font("Segoe UI", 8.0F, FontStyle.Bold),
-            .Margin = New Padding(0),
-            .UseVisualStyleBackColor = False,
-            .Cursor = Cursors.Hand
-        }
-        btn.FlatAppearance.BorderSize = 1
-        btn.FlatAppearance.BorderColor = Color.FromArgb(204, 228, 214)
-        btn.FlatAppearance.MouseOverBackColor = Color.FromArgb(218, 240, 229)
-        btn.FlatAppearance.MouseDownBackColor = Color.FromArgb(196, 232, 214)
-        AddHandler btn.EnabledChanged,
-            Sub(s, e)
-                btn.BackColor = If(btn.Enabled, Color.FromArgb(235, 246, 240), Color.FromArgb(245, 247, 248))
-                btn.ForeColor = If(btn.Enabled, darkGreen, Color.FromArgb(160, 170, 178))
-            End Sub
-        Return btn
-    End Function
 
     Private Sub ApplyStaffGridSelectionColors(root As Control)
         If root Is Nothing Then Return
@@ -1441,21 +1374,18 @@ Public Class Staff
         AddHandler restockSearchDebounceTimer.Tick,
             Sub(s, e)
                 restockSearchDebounceTimer.Stop()
-                restockCurrentPage = 1
                 BindRestockGrid()
             End Sub
 
         AddHandler restockAllFilterBtn.Click, Sub(s, e)
                                                   restockSearchDebounceTimer?.Stop()
                                                   restockFilterLowStockOnly = False
-                                                  restockCurrentPage = 1
                                                   UpdateRestockFilterButtons()
                                                   BindRestockGrid()
                                               End Sub
         AddHandler restockLowFilterBtn.Click, Sub(s, e)
                                                   restockSearchDebounceTimer?.Stop()
                                                   restockFilterLowStockOnly = True
-                                                  restockCurrentPage = 1
                                                   UpdateRestockFilterButtons()
                                                   BindRestockGrid()
                                               End Sub
@@ -1465,7 +1395,6 @@ Public Class Staff
                     restockSearchDebounceTimer.Stop()
                     restockSearchDebounceTimer.Start()
                 Else
-                    restockCurrentPage = 1
                     BindRestockGrid()
                 End If
             End Sub
@@ -1496,6 +1425,8 @@ Public Class Staff
             .ReadOnly = True,
             .AllowUserToAddRows = False,
             .AllowUserToDeleteRows = False,
+            .AutoGenerateColumns = False,
+            .VirtualMode = True,
             .AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
             .SelectionMode = DataGridViewSelectionMode.FullRowSelect,
             .MultiSelect = False,
@@ -1517,67 +1448,30 @@ Public Class Staff
         restockGrid.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal
         restockGrid.GridColor = Color.FromArgb(223, 230, 237)
         restockGrid.RowTemplate.Height = 36
+        For Each colDef In {
+            Tuple.Create("Item Placement", 95.0F),
+            Tuple.Create("Brand Name", 105.0F),
+            Tuple.Create("Generic Name", 125.0F),
+            Tuple.Create("Stock Qty", 65.0F),
+            Tuple.Create("Reorder Point", 75.0F),
+            Tuple.Create("Supplier", 105.0F),
+            Tuple.Create("Status", 70.0F)
+        }
+            restockGrid.Columns.Add(New DataGridViewTextBoxColumn With {
+                .Name = colDef.Item1,
+                .HeaderText = colDef.Item1,
+                .ReadOnly = True,
+                .FillWeight = colDef.Item2,
+                .SortMode = DataGridViewColumnSortMode.NotSortable
+            })
+        Next
         EnableStaffDoubleBuffering(restockGrid)
+        AddHandler restockGrid.CellValueNeeded, AddressOf RestockGrid_CellValueNeeded
         AddHandler restockGrid.SelectionChanged, AddressOf RestockGrid_SelectionChanged
         AddHandler restockGrid.CellFormatting, AddressOf RestockGrid_CellFormatting
         AddHandler restockGrid.CellPainting, AddressOf RestockGrid_CellPainting
 
-        Dim restockFooter As New Panel With {
-            .Dock = DockStyle.Bottom,
-            .Height = 36,
-            .BackColor = Color.White,
-            .Padding = New Padding(0, 3, 0, 0),
-            .Margin = Padding.Empty
-        }
-        restockShowingLabel = New Label With {
-            .Dock = DockStyle.Fill,
-            .Font = New Font("Segoe UI", 8.5F),
-            .ForeColor = Color.FromArgb(95, 108, 121),
-            .TextAlign = ContentAlignment.MiddleLeft
-        }
-        Dim restockPager As New FlowLayoutPanel With {
-            .Dock = DockStyle.Right,
-            .AutoSize = True,
-            .WrapContents = False,
-            .FlowDirection = FlowDirection.LeftToRight,
-            .BackColor = Color.White,
-            .Padding = New Padding(0, 2, 0, 0),
-            .Margin = Padding.Empty
-        }
-        restockPrevPageButton = CreateStaffPaginationButton("◀ Prev")
-        restockPageInfoLabel = New Label With {
-            .Text = "Page 1 of 1",
-            .AutoSize = True,
-            .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold),
-            .ForeColor = Color.FromArgb(55, 68, 80),
-            .Padding = New Padding(6, 5, 6, 0),
-            .Margin = Padding.Empty
-        }
-        restockNextPageButton = CreateStaffPaginationButton("Next ▶")
-        restockPager.Controls.Add(restockPrevPageButton)
-        restockPager.Controls.Add(restockPageInfoLabel)
-        restockPager.Controls.Add(restockNextPageButton)
-        restockFooter.Controls.Add(restockShowingLabel)
-        restockFooter.Controls.Add(restockPager)
-        restockFooter.Controls.Add(New Panel With {.Dock = DockStyle.Top, .Height = 1, .BackColor = Color.FromArgb(230, 236, 232)})
-
-        AddHandler restockPrevPageButton.Click,
-            Sub(s, e)
-                If restockCurrentPage > 1 Then
-                    restockCurrentPage -= 1
-                    BindRestockGrid()
-                End If
-            End Sub
-        AddHandler restockNextPageButton.Click,
-            Sub(s, e)
-                If restockCurrentPage < restockTotalPages Then
-                    restockCurrentPage += 1
-                    BindRestockGrid()
-                End If
-            End Sub
-
         leftCard.Controls.Add(restockGrid)
-        leftCard.Controls.Add(restockFooter)
 
         Dim rightCard As New Panel With {.Dock = DockStyle.Fill, .BackColor = Color.White, .Padding = New Padding(18), .AutoScroll = False, .Margin = New Padding(0)}
         AddHandler rightCard.Resize, Sub(s, e) ApplyStaffRoundedCorners(rightCard, 14)
@@ -2026,24 +1920,14 @@ Public Class Staff
         End Try
     End Sub
 
-    Private Sub BindRestockGrid()
+    Private Sub BindRestockGrid(Optional resetScroll As Boolean = True)
         If restockGrid Is Nothing OrElse products Is Nothing Then Return
-
-        Dim dt As New DataTable()
-        dt.Columns.Add("ID", GetType(Integer))
-        dt.Columns.Add("Item Placement", GetType(String))
-        dt.Columns.Add("Brand Name", GetType(String))
-        dt.Columns.Add("Generic Name", GetType(String))
-        dt.Columns.Add("Stock Qty", GetType(Integer))
-        dt.Columns.Add("Reorder Point", GetType(Integer))
-        dt.Columns.Add("Supplier", GetType(String))
-        dt.Columns.Add("Status", GetType(String))
 
         Dim keyword = If(restockSearchBox IsNot Nothing, restockSearchBox.Text.Trim(), String.Empty)
         Dim hasKeyword = keyword.Length > 0
         Dim hasPlacementColumn = products.Columns.Contains("Item Placement")
 
-        Dim matchedRows As New List(Of DataRow)()
+        Dim matchedRows As New List(Of DataRow)(products.Rows.Count)
         For Each row As DataRow In products.Rows
             Dim stockQty = If(row.IsNull("Stock Quantity"), 0, Convert.ToInt32(row("Stock Quantity")))
             Dim reorderPt = If(row.IsNull("Reorder Point"), 0, Convert.ToInt32(row("Reorder Point")))
@@ -2063,47 +1947,50 @@ Public Class Staff
             matchedRows.Add(row)
         Next
 
-        Dim totalMatching = matchedRows.Count
-        restockTotalPages = Math.Max(1, CInt(Math.Ceiling(totalMatching / CDbl(RestockPageSize))))
-        If restockCurrentPage < 1 Then restockCurrentPage = 1
-        If restockCurrentPage > restockTotalPages Then restockCurrentPage = restockTotalPages
+        Dim prevSuppress = suppressRestockSelectionRefresh
+        suppressRestockSelectionRefresh = True
+        Try
+            restockFilteredRows = matchedRows
+            restockGrid.RowCount = restockFilteredRows.Count
+            If resetScroll AndAlso restockGrid.RowCount > 0 Then
+                Try
+                    restockGrid.FirstDisplayedScrollingRowIndex = 0
+                Catch
+                End Try
+            End If
+            restockGrid.ClearSelection()
+            restockGrid.CurrentCell = Nothing
+            restockGrid.Invalidate()
+        Finally
+            suppressRestockSelectionRefresh = prevSuppress
+        End Try
 
-        Dim startIndex = (restockCurrentPage - 1) * RestockPageSize
-        Dim endIndex = Math.Min(totalMatching, startIndex + RestockPageSize)
-
-        For i As Integer = startIndex To endIndex - 1
-            Dim row = matchedRows(i)
-            Dim stockQty = If(row.IsNull("Stock Quantity"), 0, Convert.ToInt32(row("Stock Quantity")))
-            Dim reorderPt = If(row.IsNull("Reorder Point"), 0, Convert.ToInt32(row("Reorder Point")))
-            Dim isLow = stockQty <= reorderPt
-            Dim placement = If(hasPlacementColumn AndAlso Not row.IsNull("Item Placement"), Convert.ToString(row("Item Placement")), "Unassigned")
-            dt.Rows.Add(Convert.ToInt32(row("ID")), placement, Convert.ToString(row("Brand Name")), Convert.ToString(row("Generic Name")), stockQty, reorderPt, Convert.ToString(row("Supplier")), If(isLow, "Low Stock", "In Stock"))
-        Next
-
-        restockGrid.DataSource = dt
-        If restockGrid.Columns.Contains("ID") Then restockGrid.Columns("ID").Visible = False
-        If restockGrid.Columns.Contains("Item Placement") Then restockGrid.Columns("Item Placement").FillWeight = 95
-        If restockGrid.Columns.Contains("Brand Name") Then restockGrid.Columns("Brand Name").FillWeight = 105
-        If restockGrid.Columns.Contains("Generic Name") Then restockGrid.Columns("Generic Name").FillWeight = 125
-        If restockGrid.Columns.Contains("Stock Qty") Then restockGrid.Columns("Stock Qty").FillWeight = 65
-        If restockGrid.Columns.Contains("Reorder Point") Then restockGrid.Columns("Reorder Point").FillWeight = 75
-        If restockGrid.Columns.Contains("Supplier") Then restockGrid.Columns("Supplier").FillWeight = 105
-        If restockGrid.Columns.Contains("Status") Then restockGrid.Columns("Status").FillWeight = 70
-
-        If restockShowingLabel IsNot Nothing Then
-            restockShowingLabel.Text = If(totalMatching = 0,
-                "No matching products",
-                "Showing " & (startIndex + 1).ToString("N0") & "–" & endIndex.ToString("N0") & " of " & totalMatching.ToString("N0") & " (" & products.Rows.Count.ToString("N0") & " total)")
-        End If
-        If restockPageInfoLabel IsNot Nothing Then
-            restockPageInfoLabel.Text = "Page " & restockCurrentPage.ToString("N0") & " of " & restockTotalPages.ToString("N0")
-        End If
-        If restockPrevPageButton IsNot Nothing Then restockPrevPageButton.Enabled = (restockCurrentPage > 1)
-        If restockNextPageButton IsNot Nothing Then restockNextPageButton.Enabled = (restockCurrentPage < restockTotalPages)
-
-        restockGrid.ClearSelection()
-        restockGrid.CurrentCell = Nothing
         SetRestockFormState(Nothing)
+    End Sub
+
+    Private Sub RestockGrid_CellValueNeeded(sender As Object, e As DataGridViewCellValueEventArgs)
+        If e.RowIndex < 0 OrElse e.RowIndex >= restockFilteredRows.Count OrElse e.ColumnIndex < 0 Then Return
+        Dim row = restockFilteredRows(e.RowIndex)
+        Dim columnName = restockGrid.Columns(e.ColumnIndex).Name
+
+        Select Case columnName
+            Case "Item Placement"
+                e.Value = If(row.Table.Columns.Contains("Item Placement") AndAlso Not row.IsNull("Item Placement"), Convert.ToString(row("Item Placement")), "Unassigned")
+            Case "Brand Name"
+                e.Value = Convert.ToString(row("Brand Name"))
+            Case "Generic Name"
+                e.Value = Convert.ToString(row("Generic Name"))
+            Case "Stock Qty"
+                e.Value = If(row.IsNull("Stock Quantity"), 0, Convert.ToInt32(row("Stock Quantity")))
+            Case "Reorder Point"
+                e.Value = If(row.IsNull("Reorder Point"), 0, Convert.ToInt32(row("Reorder Point")))
+            Case "Supplier"
+                e.Value = Convert.ToString(row("Supplier"))
+            Case "Status"
+                Dim stockQty = If(row.IsNull("Stock Quantity"), 0, Convert.ToInt32(row("Stock Quantity")))
+                Dim reorderPt = If(row.IsNull("Reorder Point"), 0, Convert.ToInt32(row("Reorder Point")))
+                e.Value = If(stockQty <= reorderPt, "Low Stock", "In Stock")
+        End Select
     End Sub
 
     Private Sub RestockGrid_CellFormatting(sender As Object, e As DataGridViewCellFormattingEventArgs)
@@ -2169,17 +2056,17 @@ Public Class Staff
     End Sub
 
     Private Sub RestockGrid_SelectionChanged(sender As Object, e As EventArgs)
+        If suppressRestockSelectionRefresh Then Return
         If restockGrid Is Nothing OrElse restockGrid.SelectedRows.Count = 0 OrElse restockGrid.CurrentRow Is Nothing OrElse restockGrid.CurrentRow.IsNewRow Then
             SetRestockFormState(Nothing)
             Return
         End If
-        Dim prodId As Integer
-        If Not Integer.TryParse(Convert.ToString(restockGrid.CurrentRow.Cells("ID").Value), prodId) OrElse products Is Nothing Then
+        Dim rowIndex = restockGrid.CurrentRow.Index
+        If rowIndex < 0 OrElse rowIndex >= restockFilteredRows.Count Then
             SetRestockFormState(Nothing)
             Return
         End If
-        Dim match = products.AsEnumerable().FirstOrDefault(Function(r) Convert.ToInt32(r("ID")) = prodId)
-        SetRestockFormState(match)
+        SetRestockFormState(restockFilteredRows(rowIndex))
     End Sub
 
     Private Sub SetRestockFormState(productRow As DataRow)
@@ -2620,7 +2507,6 @@ Public Class Staff
         selectedParentCategory = Convert.ToString(button.Tag)
         UpdateParentCategoryFilterButtons()
         PopulateCategoryDropdown()
-        posCurrentPage = 1
         If products IsNot Nothing Then BindSearchResults(products)
     End Sub
 
@@ -2663,7 +2549,16 @@ Public Class Staff
 
         isWholesale = wholesale
         currentProduct = Nothing
-        resultsGrid.DataSource = Nothing
+        Dim prevSuppress = suppressSelectionWarningRefresh
+        suppressSelectionWarningRefresh = True
+        Try
+            posFilteredRows.Clear()
+            resultsGrid.RowCount = 0
+            resultsGrid.ClearSelection()
+            resultsGrid.CurrentCell = Nothing
+        Finally
+            suppressSelectionWarningRefresh = prevSuppress
+        End Try
         qtyTextBox.Text = "0"
         RenderCart()
         UpdateModeControls()
@@ -2707,7 +2602,6 @@ Public Class Staff
             products = manager.GetProducts(includeInactive:=False)
             If products Is Nothing Then products = New DataTable()
             PopulateCategoryDropdown()
-            posCurrentPage = 1
             BindSearchResults(products)
         Catch ex As Exception
             ThemedMessageBox.Show("Unable to load products: " & ex.Message, "Database Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
@@ -2838,7 +2732,6 @@ Public Class Staff
             posSearchDebounceTimer.Stop()
             posSearchDebounceTimer.Start()
         Else
-            posCurrentPage = 1
             BindSearchResults(products)
         End If
     End Sub
@@ -2847,24 +2740,12 @@ Public Class Staff
         If e.KeyCode = Keys.Enter Then
             e.SuppressKeyPress = True
             posSearchDebounceTimer?.Stop()
-            posCurrentPage = 1
             If products IsNot Nothing Then BindSearchResults(products)
         End If
     End Sub
 
-    ' Displays "Item Placement" instead of "Product ID" (Product ID stays hidden for selection/checkout)
-    Private Sub BindSearchResults(source As DataTable, Optional preservePage As Boolean = False)
-        Dim result As New DataTable()
-        result.Columns.Add("Product ID", GetType(Integer))
-        result.Columns.Add("Item Placement", GetType(String))
-        result.Columns.Add("Generic Name", GetType(String))
-        result.Columns.Add("Brand Name", GetType(String))
-        result.Columns.Add("Form", GetType(String))
-        result.Columns.Add("Strength", GetType(String))
-        result.Columns.Add("Type", GetType(String))
-        result.Columns.Add("Requires Prescription", GetType(Boolean))
-        result.Columns.Add("Price", GetType(Decimal))
-
+    ' Displays "Item Placement" instead of "Product ID" (Product ID stays hidden in posFilteredRows for selection/checkout)
+    Private Sub BindSearchResults(source As DataTable, Optional resetScroll As Boolean = True)
         Dim keyword = searchTextBox.Text.Trim()
         Dim selectedCategory = If(searchFilterCombo.SelectedItem, "All Categories").ToString()
         Dim filterByParent = selectedParentCategory <> "All" AndAlso source.Columns.Contains("Parent Category")
@@ -2872,7 +2753,7 @@ Public Class Staff
         Dim hasPlacementColumn = source.Columns.Contains("Item Placement")
         Dim hasKeyword = keyword.Length > 0
 
-        Dim matchedRows As New List(Of DataRow)()
+        Dim matchedRows As New List(Of DataRow)(source.Rows.Count)
         For Each row As DataRow In source.Rows
             If filterByParent AndAlso
                Not String.Equals(Convert.ToString(row("Parent Category")), selectedParentCategory, StringComparison.OrdinalIgnoreCase) Then
@@ -2897,65 +2778,53 @@ Public Class Staff
             matchedRows.Add(row)
         Next
 
-        Dim totalMatching = matchedRows.Count
-        posTotalPages = Math.Max(1, CInt(Math.Ceiling(totalMatching / CDbl(PosPageSize))))
-        If Not preservePage Then posCurrentPage = 1
-        If posCurrentPage < 1 Then posCurrentPage = 1
-        If posCurrentPage > posTotalPages Then posCurrentPage = posTotalPages
+        Dim prevSuppress = suppressSelectionWarningRefresh
+        suppressSelectionWarningRefresh = True
+        Try
+            posFilteredRows = matchedRows
+            resultsGrid.RowCount = posFilteredRows.Count
+            If resetScroll AndAlso resultsGrid.RowCount > 0 Then
+                Try
+                    resultsGrid.FirstDisplayedScrollingRowIndex = 0
+                Catch
+                End Try
+            End If
+            resultsGrid.ClearSelection()
+            resultsGrid.CurrentCell = Nothing
+            resultsGrid.Invalidate()
+        Finally
+            suppressSelectionWarningRefresh = prevSuppress
+        End Try
 
-        Dim startIndex = (posCurrentPage - 1) * PosPageSize
-        Dim endIndex = Math.Min(totalMatching, startIndex + PosPageSize)
-
-        For i As Integer = startIndex To endIndex - 1
-            Dim row = matchedRows(i)
-            Dim retailPrice As Decimal
-            Dim wholesalePrice As Decimal
-            Decimal.TryParse(Convert.ToString(row("Retail Price")), NumberStyles.Any, CultureInfo.InvariantCulture, retailPrice)
-            Decimal.TryParse(Convert.ToString(row("Wholesale Price")), NumberStyles.Any, CultureInfo.InvariantCulture, wholesalePrice)
-            Dim price = If(isWholesale, wholesalePrice, retailPrice)
-            Dim isRx = IsPrescriptionRequired(row)
-            Dim type = If(isRx, "Rx", "OTC")
-            Dim placement = If(hasPlacementColumn AndAlso Not row.IsNull("Item Placement"), Convert.ToString(row("Item Placement")), "Unassigned")
-            Dim unitText = Convert.ToString(row("Unit"))
-            Dim displayForm = If(isWholesale, "Box (" & Convert.ToString(row("Qty/Box")) & " " & unitText & ")", unitText)
-            result.Rows.Add(Convert.ToInt32(row("ID")), placement, Convert.ToString(row("Generic Name")), Convert.ToString(row("Brand Name")), displayForm, Convert.ToString(row("Dosage")), type, isRx, price)
-        Next
-
-        resultsGrid.DataSource = result
-        If resultsGrid.Columns.Contains("Price") Then
-            resultsGrid.Columns("Price").DefaultCellStyle.Format = "'P' #,##0.00"
-        End If
-        If resultsGrid.Columns.Contains("Requires Prescription") Then
-            resultsGrid.Columns("Requires Prescription").Visible = False
-        End If
-        If resultsGrid.Columns.Contains("Product ID") Then
-            resultsGrid.Columns("Product ID").Visible = False
-        End If
-        If resultsGrid.Columns.Contains("Item Placement") Then
-            resultsGrid.Columns("Item Placement").FillWeight = 95
-        End If
-        If resultsGrid.Columns.Contains("Generic Name") Then
-            resultsGrid.Columns("Generic Name").FillWeight = 130
-        End If
-        If resultsGrid.Columns.Contains("Brand Name") Then
-            resultsGrid.Columns("Brand Name").FillWeight = 100
-        End If
-
-        If posShowingLabel IsNot Nothing Then
-            posShowingLabel.Text = If(totalMatching = 0,
-                "No matching products",
-                "Showing " & (startIndex + 1).ToString("N0") & "–" & endIndex.ToString("N0") & " of " & totalMatching.ToString("N0") & " (" & source.Rows.Count.ToString("N0") & " total)")
-        End If
-        If posPageInfoLabel IsNot Nothing Then
-            posPageInfoLabel.Text = "Page " & posCurrentPage.ToString("N0") & " of " & posTotalPages.ToString("N0")
-        End If
-        If posPrevPageButton IsNot Nothing Then posPrevPageButton.Enabled = (posCurrentPage > 1)
-        If posNextPageButton IsNot Nothing Then posNextPageButton.Enabled = (posCurrentPage < posTotalPages)
-
-        resultsGrid.ClearSelection()
-        resultsGrid.CurrentCell = Nothing
         currentProduct = Nothing
         UpdatePrescriptionEntryAvailability()
+    End Sub
+
+    Private Sub ResultsGrid_CellValueNeeded(sender As Object, e As DataGridViewCellValueEventArgs)
+        If e.RowIndex < 0 OrElse e.RowIndex >= posFilteredRows.Count OrElse e.ColumnIndex < 0 Then Return
+        Dim row = posFilteredRows(e.RowIndex)
+        Dim columnName = resultsGrid.Columns(e.ColumnIndex).Name
+
+        Select Case columnName
+            Case "Item Placement"
+                e.Value = If(row.Table.Columns.Contains("Item Placement") AndAlso Not row.IsNull("Item Placement"), Convert.ToString(row("Item Placement")), "Unassigned")
+            Case "Generic Name"
+                e.Value = Convert.ToString(row("Generic Name"))
+            Case "Brand Name"
+                e.Value = Convert.ToString(row("Brand Name"))
+            Case "Form"
+                Dim unitText = Convert.ToString(row("Unit"))
+                e.Value = If(isWholesale, "Box (" & Convert.ToString(row("Qty/Box")) & " " & unitText & ")", unitText)
+            Case "Strength"
+                e.Value = Convert.ToString(row("Dosage"))
+            Case "Type"
+                e.Value = If(IsPrescriptionRequired(row), "Rx", "OTC")
+            Case "Price"
+                Dim rawPrice = If(isWholesale, Convert.ToString(row("Wholesale Price")), Convert.ToString(row("Retail Price")))
+                Dim parsedPrice As Decimal
+                Decimal.TryParse(rawPrice, NumberStyles.Any, CultureInfo.InvariantCulture, parsedPrice)
+                e.Value = parsedPrice
+        End Select
     End Sub
 
     Private Function IsPrescriptionRequired(product As DataRow) As Boolean
@@ -2974,15 +2843,15 @@ Public Class Staff
             Return
         End If
 
-        Dim productId As Integer
-        If Not Integer.TryParse(Convert.ToString(resultsGrid.CurrentRow.Cells("Product ID").Value), productId) OrElse products Is Nothing Then
+        Dim rowIndex = resultsGrid.CurrentRow.Index
+        If rowIndex < 0 OrElse rowIndex >= posFilteredRows.Count Then
             currentProduct = Nothing
             RefreshSelectedProductInventoryWarnings()
             UpdatePrescriptionEntryAvailability()
             Return
         End If
 
-        currentProduct = products.AsEnumerable().FirstOrDefault(Function(row) Convert.ToInt32(row("ID")) = productId)
+        currentProduct = posFilteredRows(rowIndex)
         RefreshSelectedProductInventoryWarnings()
         UpdatePrescriptionEntryAvailability()
     End Sub
@@ -3012,18 +2881,16 @@ Public Class Staff
     Private Sub searchFilterCombo_SelectedIndexChanged(sender As Object, e As EventArgs) Handles searchFilterCombo.SelectedIndexChanged
         If Not updatingCategoryFilter AndAlso products IsNot Nothing Then
             posSearchDebounceTimer?.Stop()
-            posCurrentPage = 1
             BindSearchResults(products)
         End If
     End Sub
 
     Private Sub UpdatePrescriptionEntryAvailability()
-        Dim isRxSelected = False
-        If Not isWholesale AndAlso resultsGrid IsNot Nothing AndAlso resultsGrid.SelectedRows.Count > 0 AndAlso resultsGrid.CurrentRow IsNot Nothing AndAlso
-           resultsGrid.Columns.Contains("Requires Prescription") Then
-            Dim value = resultsGrid.CurrentRow.Cells("Requires Prescription").Value
-            isRxSelected = value IsNot Nothing AndAlso value IsNot DBNull.Value AndAlso Convert.ToBoolean(value)
-        End If
+        Dim isRxSelected = Not isWholesale AndAlso
+                           currentProduct IsNot Nothing AndAlso
+                           resultsGrid IsNot Nothing AndAlso
+                           resultsGrid.SelectedRows.Count > 0 AndAlso
+                           IsPrescriptionRequired(currentProduct)
         prescriptionPanel.Enabled = isRxSelected
         UpdatePrescriptionDateLimits()
 
@@ -6214,21 +6081,25 @@ Public Class Staff
                 End If
             End If
 
-            BindSearchResults(products, preservePage:=True)
+            BindSearchResults(products, resetScroll:=False)
 
-            If selectedProductId > 0 AndAlso resultsGrid IsNot Nothing AndAlso resultsGrid.Columns.Contains("Product ID") Then
-                For Each row As DataGridViewRow In resultsGrid.Rows
-                    If row.IsNewRow Then Continue For
-                    Dim rowProductId As Integer
-                    If Integer.TryParse(Convert.ToString(row.Cells("Product ID").Value), rowProductId) AndAlso rowProductId = selectedProductId Then
-                        row.Selected = True
-                        If row.Cells.Count > 1 Then
-                            resultsGrid.CurrentCell = row.Cells(1)
-                        End If
+            If selectedProductId > 0 AndAlso resultsGrid IsNot Nothing AndAlso posFilteredRows.Count > 0 Then
+                Dim matchedIdx As Integer = -1
+                For i As Integer = 0 To posFilteredRows.Count - 1
+                    If Convert.ToInt32(posFilteredRows(i)("ID")) = selectedProductId Then
+                        matchedIdx = i
                         Exit For
                     End If
                 Next
-                currentProduct = products.AsEnumerable().FirstOrDefault(Function(r) Convert.ToInt32(r("ID")) = selectedProductId)
+                If matchedIdx >= 0 AndAlso matchedIdx < resultsGrid.RowCount Then
+                    resultsGrid.Rows(matchedIdx).Selected = True
+                    If resultsGrid.Columns.Count > 0 Then
+                        resultsGrid.CurrentCell = resultsGrid.Rows(matchedIdx).Cells(0)
+                    End If
+                    currentProduct = posFilteredRows(matchedIdx)
+                Else
+                    currentProduct = products.AsEnumerable().FirstOrDefault(Function(r) Convert.ToInt32(r("ID")) = selectedProductId)
+                End If
             End If
         Finally
             suppressSelectionWarningRefresh = False
