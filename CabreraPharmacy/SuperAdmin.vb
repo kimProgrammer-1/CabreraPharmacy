@@ -7,12 +7,12 @@ Imports System.Drawing.Drawing2D
 Imports System.Drawing.Printing
 Imports System.Globalization
 Imports System.IO
+Imports System.Reflection
 Imports System.Threading.Tasks
 Imports System.Windows.Forms
 
 Public Class SuperAdmin
 
-    'FOR ROUNDED BUTTONS SA SIDE NAV INI HEHE
     ' FOR ROUNDED BUTTONS SA SIDE NAV INI HEHE
     Private Sub Form_Load(sender As Object, e As EventArgs) Handles MyBase.Load
         MakeButtonRounded(btnDashboard, 15)
@@ -20,14 +20,13 @@ Public Class SuperAdmin
         MakeButtonRounded(btnReports, 15)
         MakeButtonRounded(btnAddAccount, 15)
         MakeButtonRounded(btnLogin, 15)
-
     End Sub
 
     Private Sub MakeButtonRounded(btn As Button,
-                              radius As Integer,
-                              Optional borderColor As Color = Nothing,
-                              Optional borderThickness As Integer = 0,
-                              Optional hoverTintColor As Color = Nothing)
+                                  radius As Integer,
+                                  Optional borderColor As Color = Nothing,
+                                  Optional borderThickness As Integer = 0,
+                                  Optional hoverTintColor As Color = Nothing)
         If btn Is Nothing Then Return
 
         btn.FlatStyle = FlatStyle.Flat
@@ -36,9 +35,8 @@ Public Class SuperAdmin
         btn.FlatAppearance.MouseDownBackColor = Color.Transparent
         btn.UseVisualStyleBackColor = False
 
-        ' Reduce flicker during Paint and resize updates via reflection on protected DoubleBuffered
         Try
-            Dim prop = GetType(Control).GetProperty("DoubleBuffered", Reflection.BindingFlags.Instance Or Reflection.BindingFlags.NonPublic)
+            Dim prop = GetType(Control).GetProperty("DoubleBuffered", BindingFlags.Instance Or BindingFlags.NonPublic)
             If prop IsNot Nothing Then prop.SetValue(btn, True, Nothing)
         Catch
         End Try
@@ -47,134 +45,131 @@ Public Class SuperAdmin
         Dim isPressed As Boolean = False
 
         Dim applyClip As Action =
-        Sub()
-            If btn.Width <= 1 OrElse btn.Height <= 1 Then Return
-            Dim clipRect As New RectangleF(0.5F, 0.5F, btn.Width - 1.0F, btn.Height - 1.0F)
-            Using path As GraphicsPath = GetRoundPath(clipRect, radius)
-                Dim previousRegion = btn.Region
-                btn.Region = New Region(path)
-                If previousRegion IsNot Nothing Then previousRegion.Dispose()
-            End Using
-        End Sub
+            Sub()
+                If btn.Width <= 1 OrElse btn.Height <= 1 Then Return
+                Dim clipRect As New RectangleF(0.5F, 0.5F, btn.Width - 1.0F, btn.Height - 1.0F)
+                Using path As GraphicsPath = GetRoundPath(clipRect, radius)
+                    Dim previousRegion = btn.Region
+                    btn.Region = New Region(path)
+                    If previousRegion IsNot Nothing Then previousRegion.Dispose()
+                End Using
+            End Sub
 
         applyClip()
 
         AddHandler btn.HandleCreated,
-        Sub(sender As Object, e As EventArgs)
-            applyClip()
-            btn.Invalidate()
-        End Sub
+            Sub(sender As Object, e As EventArgs)
+                applyClip()
+                btn.Invalidate()
+            End Sub
 
         AddHandler btn.Resize,
-        Sub(sender As Object, e As EventArgs)
-            applyClip()
-            btn.Invalidate()
-        End Sub
+            Sub(sender As Object, e As EventArgs)
+                applyClip()
+                btn.Invalidate()
+            End Sub
 
         AddHandler btn.MouseEnter,
-        Sub(sender As Object, e As EventArgs)
-            isHovered = True
-            btn.Invalidate()
-        End Sub
+            Sub(sender As Object, e As EventArgs)
+                isHovered = True
+                btn.Invalidate()
+            End Sub
 
         AddHandler btn.MouseLeave,
-        Sub(sender As Object, e As EventArgs)
-            isHovered = False
-            isPressed = False
-            btn.Invalidate()
-        End Sub
+            Sub(sender As Object, e As EventArgs)
+                isHovered = False
+                isPressed = False
+                btn.Invalidate()
+            End Sub
 
         AddHandler btn.MouseDown,
-        Sub(sender As Object, e As MouseEventArgs)
-            If e.Button = MouseButtons.Left Then
-                isPressed = True
-                btn.Invalidate()
-            End If
-        End Sub
+            Sub(sender As Object, e As MouseEventArgs)
+                If e.Button = MouseButtons.Left Then
+                    isPressed = True
+                    btn.Invalidate()
+                End If
+            End Sub
 
         AddHandler btn.MouseUp,
-        Sub(sender As Object, e As MouseEventArgs)
-            isPressed = False
-            btn.Invalidate()
-        End Sub
+            Sub(sender As Object, e As MouseEventArgs)
+                isPressed = False
+                btn.Invalidate()
+            End Sub
 
         AddHandler btn.Paint,
-        Sub(sender As Object, e As PaintEventArgs)
-            Dim target = TryCast(sender, Button)
-            If target Is Nothing OrElse target.ClientSize.Width <= 1 OrElse target.ClientSize.Height <= 1 Then Return
+            Sub(sender As Object, e As PaintEventArgs)
+                Dim target = TryCast(sender, Button)
+                If target Is Nothing OrElse target.ClientSize.Width <= 1 OrElse target.ClientSize.Height <= 1 Then Return
 
-            Dim g As Graphics = e.Graphics
-            g.SmoothingMode = SmoothingMode.AntiAlias
-            g.PixelOffsetMode = PixelOffsetMode.HighQuality
-            g.CompositingQuality = CompositingQuality.HighQuality
-            g.InterpolationMode = InterpolationMode.HighQualityBicubic
+                Dim g As Graphics = e.Graphics
+                g.SmoothingMode = SmoothingMode.AntiAlias
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality
+                g.CompositingQuality = CompositingQuality.HighQuality
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic
 
-            Dim parentBg As Color = If(target.Parent IsNot Nothing AndAlso target.Parent.BackColor <> Color.Transparent,
-                                       target.Parent.BackColor,
-                                       Me.BackColor)
+                Dim parentBg As Color = If(target.Parent IsNot Nothing AndAlso target.Parent.BackColor <> Color.Transparent,
+                                           target.Parent.BackColor,
+                                           Me.BackColor)
 
-            g.Clear(parentBg)
+                g.Clear(parentBg)
 
-            Dim drawRect As New RectangleF(1.0F, 1.0F, target.ClientSize.Width - 2.0F, target.ClientSize.Height - 2.0F)
-            Dim effectiveRadius As Single = Math.Min(CSng(radius), Math.Min(drawRect.Width, drawRect.Height) / 2.0F)
+                Dim drawRect As New RectangleF(1.0F, 1.0F, target.ClientSize.Width - 2.0F, target.ClientSize.Height - 2.0F)
+                Dim effectiveRadius As Single = Math.Min(CSng(radius), Math.Min(drawRect.Width, drawRect.Height) / 2.0F)
 
-            ' Compute fill color with subtle hover/press feedback without harsh borders
-            Dim fillColor As Color = target.BackColor
-            If isPressed Then
-                fillColor = ControlPaint.Dark(fillColor, 0.06F)
-            ElseIf isHovered Then
-                If hoverTintColor <> Color.Empty Then
-                    fillColor = hoverTintColor
-                Else
-                    ' If button is bright white (active pill), keep it crisp; if dark green, subtly lighten
-                    If fillColor.GetBrightness() > 0.85F Then
-                        fillColor = ControlPaint.Dark(fillColor, 0.03F)
+                Dim fillColor As Color = target.BackColor
+                If isPressed Then
+                    fillColor = ControlPaint.Dark(fillColor, 0.06F)
+                ElseIf isHovered Then
+                    If hoverTintColor <> Color.Empty Then
+                        fillColor = hoverTintColor
                     Else
-                        fillColor = ControlPaint.Light(fillColor, 0.08F)
+                        If fillColor.GetBrightness() > 0.85F Then
+                            fillColor = ControlPaint.Dark(fillColor, 0.03F)
+                        Else
+                            fillColor = ControlPaint.Light(fillColor, 0.08F)
+                        End If
                     End If
                 End If
-            End If
 
-            Using fillPath As GraphicsPath = GetRoundPath(drawRect, effectiveRadius)
-                Using bgBrush As New SolidBrush(fillColor)
-                    g.FillPath(bgBrush, fillPath)
+                Using fillPath As GraphicsPath = GetRoundPath(drawRect, effectiveRadius)
+                    Using bgBrush As New SolidBrush(fillColor)
+                        g.FillPath(bgBrush, fillPath)
+                    End Using
+
+                    If borderThickness > 0 AndAlso borderColor <> Color.Empty Then
+                        Dim inset As Single = borderThickness
+                        Dim borderRect As New RectangleF(
+                            drawRect.X + inset * 0.5F,
+                            drawRect.Y + inset * 0.5F,
+                            Math.Max(1.0F, drawRect.Width - inset),
+                            Math.Max(1.0F, drawRect.Height - inset)
+                        )
+                        Using pathBorder As GraphicsPath = GetRoundPath(borderRect, Math.Max(1.0F, effectiveRadius - inset * 0.5F)),
+                              penBorder As New Pen(borderColor, borderThickness)
+                            penBorder.Alignment = PenAlignment.Center
+                            g.DrawPath(penBorder, pathBorder)
+                        End Using
+                    End If
                 End Using
 
-                ' Subtle inner highlight/border only when explicitly requested
-                If borderThickness > 0 AndAlso borderColor <> Color.Empty Then
-                    Dim inset As Single = borderThickness
-                    Dim borderRect As New RectangleF(
-                        drawRect.X + inset * 0.5F,
-                        drawRect.Y + inset * 0.5F,
-                        Math.Max(1.0F, drawRect.Width - inset),
-                        Math.Max(1.0F, drawRect.Height - inset)
-                    )
-                    Using pathBorder As GraphicsPath = GetRoundPath(borderRect, Math.Max(1.0F, effectiveRadius - inset * 0.5F)),
-                          penBorder As New Pen(borderColor, borderThickness)
-                        penBorder.Alignment = PenAlignment.Center
-                        g.DrawPath(penBorder, pathBorder)
-                    End Using
-                End If
-            End Using
+                Dim leftPad As Integer = Math.Max(18, target.Padding.Left)
+                Dim rightPad As Integer = Math.Max(10, target.Padding.Right)
+                Dim textRect As New Rectangle(
+                    leftPad,
+                    target.Padding.Top,
+                    Math.Max(10, target.ClientSize.Width - leftPad - rightPad),
+                    Math.Max(10, target.ClientSize.Height - target.Padding.Top - target.Padding.Bottom)
+                )
 
-            Dim leftPad As Integer = Math.Max(18, target.Padding.Left)
-            Dim rightPad As Integer = Math.Max(10, target.Padding.Right)
-            Dim textRect As New Rectangle(
-                leftPad,
-                target.Padding.Top,
-                Math.Max(10, target.ClientSize.Width - leftPad - rightPad),
-                Math.Max(10, target.ClientSize.Height - target.Padding.Top - target.Padding.Bottom)
-            )
-
-            TextRenderer.DrawText(
-                g,
-                target.Text,
-                target.Font,
-                textRect,
-                target.ForeColor,
-                TextFormatFlags.VerticalCenter Or TextFormatFlags.Left Or TextFormatFlags.EndEllipsis
-            )
-        End Sub
+                TextRenderer.DrawText(
+                    g,
+                    target.Text,
+                    target.Font,
+                    textRect,
+                    target.ForeColor,
+                    TextFormatFlags.VerticalCenter Or TextFormatFlags.Left Or TextFormatFlags.EndEllipsis
+                )
+            End Sub
     End Sub
 
     Private Function GetRoundPath(rect As RectangleF, radius As Single) As GraphicsPath
@@ -200,16 +195,12 @@ Public Class SuperAdmin
         Return path
     End Function
 
-    'HANGGANG D2
-
-
-
-    'SMOOTH BACKBUTTON LINE 1638
+    ' SMOOTH BACK & PRINT BUTTON HELPERS
     Private Sub DrawSmoothEdgeBlend(g As Graphics, size As Size, radius As Integer, blendColor As Color)
         If g Is Nothing OrElse size.Width <= 0 OrElse size.Height <= 0 Then Return
         Dim rect As New Rectangle(0, 0, size.Width, size.Height)
         Using path As GraphicsPath = GetRoundPath(rect, radius),
-          penSurface As New Pen(blendColor, 2.2F)
+              penSurface As New Pen(blendColor, 2.2F)
             g.DrawPath(penSurface, path)
         End Using
     End Sub
@@ -314,13 +305,24 @@ Public Class SuperAdmin
     Private superAdminDynamicReportPanel As Panel
     Private superAdminReportsHubPanel As Panel
     Private superAdminReportsFlow As FlowLayoutPanel
+
+    ' Unified Admin + Staff Navigation & Embedded Hosts
+    Private btnTransaction As Button
+    Private btnRestock As Button
+    Private btnInventory As Button
+    Private btnPriceManager As Button
+    Private superAdminNavButtons As Button()
+    Private embeddedAdminHost As Panel
+    Private embeddedAdminForm As Admin
+    Private embeddedStaffHost As Panel
+    Private embeddedStaffForm As Staff
+
+    ' Live Multi-Device Sync
     Private liveSyncTimer As System.Windows.Forms.Timer
     Private lastSyncSignature As String = String.Empty
     Private isSyncPolling As Boolean = False
 
-
-
-    ' --- 1. INITIALIZATION & NAVIGATION ---
+    ' --- 1. INITIALIZATION & UNIFIED NAVIGATION ---
     Private Sub SuperAdmin_Load(sender As Object, e As EventArgs) Handles MyBase.Load
         Me.WindowState = FormWindowState.Maximized
         Me.FormBorderStyle = FormBorderStyle.None
@@ -332,6 +334,7 @@ Public Class SuperAdmin
         btnDashboard.Tag = "Dashboard"
         btnAccounts.Tag = "Accounts"
         btnReports.Tag = "Reports"
+        InitializeUnifiedSuperAdminNav()
 
         ' Setup DataGridView Button Columns
         usrName.Text = CurrentFullName
@@ -375,8 +378,8 @@ Public Class SuperAdmin
             captionLabel.Font = New Font("Segoe UI", 7.0F)
         Next
         For Each card As Control In {Panel1, Panel2, Panel3, Panel4, Panel5, Panel6, Panel7, Panel8,
-                                    Panel9, Panel10, Panel11, Panel12,
-                                    inventoryAlertLowStock, inventoryAlertNearExpiry, inventoryAlertExpired}
+                                      Panel9, Panel10, Panel11, Panel12,
+                                      inventoryAlertLowStock, inventoryAlertNearExpiry, inventoryAlertExpired}
             AddSuperAdminCardOutline(card)
         Next
         AddHandler Panel9.Resize, AddressOf DashboardLowerPanels_Resize
@@ -397,6 +400,226 @@ Public Class SuperAdmin
         WireDashboardCardClicks()
         UiSelectionStyler.ApplyToForm(Me)
         InitializeLiveSync()
+    End Sub
+
+    Private Sub InitializeUnifiedSuperAdminNav()
+        If btnTransaction IsNot Nothing Then Return
+
+        Dim createNavBtn As Func(Of String, String, Button) =
+            Function(caption As String, tagValue As String) As Button
+                Dim btn As New Button With {
+                    .Name = "btn" & tagValue.Replace(" ", String.Empty),
+                    .Text = caption,
+                    .Tag = tagValue,
+                    .Size = New Size(130, 38),
+                    .BackColor = Color.FromArgb(18, 101, 54),
+                    .ForeColor = Color.White,
+                    .Font = New Font("Segoe UI", 9.0F, FontStyle.Bold),
+                    .TextAlign = ContentAlignment.MiddleLeft,
+                    .Padding = New Padding(10, 0, 0, 0),
+                    .FlatStyle = FlatStyle.Flat,
+                    .UseVisualStyleBackColor = False,
+                    .Cursor = Cursors.Hand
+                }
+                sideBarSuperAdmin.Controls.Add(btn)
+                MakeButtonRounded(btn, 15)
+                Return btn
+            End Function
+
+        btnTransaction = createNavBtn("Transaction", "Transaction")
+        btnRestock = createNavBtn("Restock", "Restock")
+        btnInventory = createNavBtn("Inventory", "Inventory")
+        btnPriceManager = createNavBtn("Price Manager", "Price Manager")
+
+        AddHandler btnTransaction.Click, Sub(s, e) OpenEmbeddedStaffView("Transaction")
+        AddHandler btnRestock.Click, Sub(s, e) OpenEmbeddedStaffView("Restock")
+        AddHandler btnInventory.Click, Sub(s, e) OpenEmbeddedAdminView("Inventory")
+        AddHandler btnPriceManager.Click, Sub(s, e) OpenEmbeddedAdminView("Price Manager")
+
+        superAdminNavButtons = {
+            btnDashboard,
+            btnTransaction,
+            btnRestock,
+            btnInventory,
+            btnPriceManager,
+            btnAccounts,
+            btnReports
+        }
+    End Sub
+
+    Private Function InvokeChildMethod(target As Object, methodName As String, ParamArray args As Object()) As Object
+        If target Is Nothing Then Return Nothing
+        Dim method = target.GetType().GetMethod(methodName, BindingFlags.Instance Or BindingFlags.NonPublic Or BindingFlags.Public)
+        If method Is Nothing Then Return Nothing
+        Return method.Invoke(target, args)
+    End Function
+
+    Private Function CanLeaveActiveStaffTransaction(destination As String) As Boolean
+        If embeddedStaffHost Is Nothing OrElse Not embeddedStaffHost.Visible OrElse
+           embeddedStaffForm Is Nothing OrElse embeddedStaffForm.IsDisposed Then
+            Return True
+        End If
+
+        Dim leavingCheckout = embeddedStaffForm.checkoutView IsNot Nothing AndAlso embeddedStaffForm.checkoutView.Visible
+        Dim hasCartItems = embeddedStaffForm.cartItemsPanel IsNot Nothing AndAlso
+                           embeddedStaffForm.cartItemsPanel.Controls.OfType(Of Panel)().Any()
+        Dim leavingPosWithCart = embeddedStaffForm.transactionView IsNot Nothing AndAlso
+                                 embeddedStaffForm.transactionView.Visible AndAlso
+                                 hasCartItems AndAlso
+                                 Not String.Equals(destination, "Transaction", StringComparison.OrdinalIgnoreCase)
+
+        If leavingCheckout OrElse leavingPosWithCart Then
+            Dim confirmedObj = InvokeChildMethod(embeddedStaffForm, "ConfirmCancelTransaction")
+            Dim confirmed As Boolean
+            If TypeOf confirmedObj Is Boolean Then
+                confirmed = CBool(confirmedObj)
+            Else
+                confirmed = (ThemedMessageBox.Show("Are you sure? The current transaction will be canceled.",
+                                                   "Cancel Transaction",
+                                                   MessageBoxButtons.YesNo,
+                                                   MessageBoxIcon.Warning) = DialogResult.Yes)
+            End If
+            If Not confirmed Then Return False
+            InvokeChildMethod(embeddedStaffForm, "CancelCurrentTransaction")
+        End If
+
+        Return True
+    End Function
+
+    Private Sub EnsureEmbeddedAdminForm()
+        If embeddedAdminForm IsNot Nothing AndAlso Not embeddedAdminForm.IsDisposed Then Return
+
+        embeddedAdminHost = New Panel With {
+            .Name = "embeddedAdminHost",
+            .Dock = DockStyle.Fill,
+            .BackColor = Color.FromArgb(246, 248, 250),
+            .Visible = False
+        }
+        embeddedAdminForm = New Admin With {
+            .TopLevel = False,
+            .FormBorderStyle = FormBorderStyle.None,
+            .Dock = DockStyle.Fill
+        }
+        AddHandler embeddedAdminForm.Load, Sub(s, e) ConfigureEmbeddedAdminLayout()
+        embeddedAdminHost.Controls.Add(embeddedAdminForm)
+        motherPanel.Controls.Add(embeddedAdminHost)
+    End Sub
+
+    Private Sub ConfigureEmbeddedAdminLayout()
+        If embeddedAdminForm Is Nothing OrElse embeddedAdminForm.IsDisposed Then Return
+
+        embeddedAdminForm.SuspendLayout()
+        embeddedAdminForm.WindowState = FormWindowState.Normal
+        embeddedAdminForm.FormBorderStyle = FormBorderStyle.None
+        embeddedAdminForm.Dock = DockStyle.Fill
+
+        If embeddedAdminForm.sidebar IsNot Nothing Then
+            Dim sidebarWidth = embeddedAdminForm.sidebar.Width
+            embeddedAdminForm.sidebar.Visible = False
+            embeddedAdminForm.sidebar.Width = 0
+
+            Dim hostTable = TryCast(embeddedAdminForm.sidebar.Parent, TableLayoutPanel)
+            If hostTable IsNot Nothing Then
+                Dim col = hostTable.GetColumn(embeddedAdminForm.sidebar)
+                If col >= 0 AndAlso col < hostTable.ColumnStyles.Count Then
+                    hostTable.ColumnStyles(col).SizeType = SizeType.Absolute
+                    hostTable.ColumnStyles(col).Width = 0
+                End If
+                hostTable.PerformLayout()
+            ElseIf embeddedAdminForm.sidebar.Dock = DockStyle.None AndAlso
+                   embeddedAdminForm.sidebar.Parent IsNot Nothing AndAlso
+                   sidebarWidth > 0 AndAlso
+                   Not Equals(embeddedAdminForm.sidebar.Tag, "EmbeddedCollapsed") Then
+                For Each sibling As Control In embeddedAdminForm.sidebar.Parent.Controls
+                    If sibling IsNot embeddedAdminForm.sidebar AndAlso sibling.Left >= sidebarWidth - 4 Then
+                        sibling.Left -= sidebarWidth
+                        sibling.Width += sidebarWidth
+                    End If
+                Next
+                embeddedAdminForm.sidebar.Tag = "EmbeddedCollapsed"
+            End If
+        End If
+
+        If embeddedAdminForm.welcomeadmin_label IsNot Nothing Then embeddedAdminForm.welcomeadmin_label.Text = CurrentFullName
+        If embeddedAdminForm.userRoleLabel IsNot Nothing Then embeddedAdminForm.userRoleLabel.Text = "Super Admin / Owner"
+        embeddedAdminForm.ResumeLayout(True)
+        embeddedAdminForm.PerformLayout()
+    End Sub
+
+    Private Sub EnsureEmbeddedStaffForm()
+        If embeddedStaffForm IsNot Nothing AndAlso Not embeddedStaffForm.IsDisposed Then Return
+
+        embeddedStaffHost = New Panel With {
+            .Name = "embeddedStaffHost",
+            .Dock = DockStyle.Fill,
+            .BackColor = Color.FromArgb(245, 245, 245),
+            .Visible = False
+        }
+        embeddedStaffForm = New Staff With {
+            .TopLevel = False,
+            .FormBorderStyle = FormBorderStyle.None,
+            .Dock = DockStyle.Fill
+        }
+        AddHandler embeddedStaffForm.Load, Sub(s, e) ConfigureEmbeddedStaffLayout()
+        embeddedStaffHost.Controls.Add(embeddedStaffForm)
+        motherPanel.Controls.Add(embeddedStaffHost)
+    End Sub
+
+    Private Sub ConfigureEmbeddedStaffLayout()
+        If embeddedStaffForm Is Nothing OrElse embeddedStaffForm.IsDisposed Then Return
+
+        embeddedStaffForm.SuspendLayout()
+        embeddedStaffForm.WindowState = FormWindowState.Normal
+        embeddedStaffForm.FormBorderStyle = FormBorderStyle.None
+        embeddedStaffForm.Dock = DockStyle.Fill
+
+        If embeddedStaffForm.sidebar IsNot Nothing Then
+            embeddedStaffForm.sidebar.Visible = False
+            embeddedStaffForm.sidebar.Width = 0
+        End If
+        If embeddedStaffForm.mainLayout IsNot Nothing AndAlso embeddedStaffForm.mainLayout.ColumnStyles.Count > 0 Then
+            embeddedStaffForm.mainLayout.ColumnStyles(0).SizeType = SizeType.Absolute
+            embeddedStaffForm.mainLayout.ColumnStyles(0).Width = 0
+            embeddedStaffForm.mainLayout.PerformLayout()
+        End If
+
+        If embeddedStaffForm.welcomestaff_label IsNot Nothing Then embeddedStaffForm.welcomestaff_label.Text = CurrentFullName
+        If embeddedStaffForm.userRoleLabel IsNot Nothing Then embeddedStaffForm.userRoleLabel.Text = "Super Admin / Owner"
+        InvokeChildMethod(embeddedStaffForm, "LoadStaffHeaderAvatar")
+        embeddedStaffForm.ResumeLayout(True)
+        embeddedStaffForm.PerformLayout()
+        InvokeChildMethod(embeddedStaffForm, "UpdateTransactionScrollLayout")
+    End Sub
+
+    Private Sub OpenEmbeddedAdminView(viewName As String)
+        If Not CanLeaveActiveStaffTransaction(viewName) Then Return
+        EnsureEmbeddedAdminForm()
+        HideAllPanels()
+        embeddedAdminHost.Visible = True
+        embeddedAdminHost.BringToFront()
+        If Not embeddedAdminForm.Visible Then embeddedAdminForm.Show()
+        ConfigureEmbeddedAdminLayout()
+        InvokeChildMethod(embeddedAdminForm, "ShowView", viewName)
+        If embeddedAdminForm.userRoleLabel IsNot Nothing Then embeddedAdminForm.userRoleLabel.Text = "Super Admin / Owner"
+        SetActiveNavigation(viewName)
+    End Sub
+
+    Private Sub OpenEmbeddedStaffView(viewName As String)
+        If Not CanLeaveActiveStaffTransaction(viewName) Then Return
+        EnsureEmbeddedStaffForm()
+        HideAllPanels()
+        embeddedStaffHost.Visible = True
+        embeddedStaffHost.BringToFront()
+        If Not embeddedStaffForm.Visible Then embeddedStaffForm.Show()
+        ConfigureEmbeddedStaffLayout()
+
+        Dim targetBtn As Button = If(String.Equals(viewName, "Restock", StringComparison.OrdinalIgnoreCase),
+                                     embeddedStaffForm.navRestock,
+                                     embeddedStaffForm.navTransaction)
+        InvokeChildMethod(embeddedStaffForm, "NavButton_Click", targetBtn, EventArgs.Empty)
+        If embeddedStaffForm.userRoleLabel IsNot Nothing Then embeddedStaffForm.userRoleLabel.Text = "Super Admin / Owner"
+        InvokeChildMethod(embeddedStaffForm, "UpdateTransactionScrollLayout")
+        SetActiveNavigation(viewName)
     End Sub
 
     Private Sub WireDashboardCardClicks()
@@ -491,11 +714,13 @@ Public Class SuperAdmin
         sideBarSuperAdmin.Width = 168
         motherPanel.BackColor = pageGray
 
-        For Each button As Button In {btnDashboard, btnAccounts, btnReports}
+        If superAdminNavButtons Is Nothing Then InitializeUnifiedSuperAdminNav()
+        Dim navTop As Integer = 171
+        For Each button As Button In superAdminNavButtons
             button.FlatStyle = FlatStyle.Flat
             button.FlatAppearance.BorderSize = 0
-            button.Font = New Font("Segoe UI", 9.0F, If(button Is btnDashboard, FontStyle.Bold, FontStyle.Regular))
-            button.SetBounds(19, If(button Is btnDashboard, 171, If(button Is btnAccounts, 217, 263)), 130, 38)
+            button.Font = New Font("Segoe UI", 9.0F, FontStyle.Bold)
+            button.SetBounds(19, navTop, 130, 38)
             button.Padding = New Padding(10, 0, 0, 0)
             button.TextAlign = ContentAlignment.MiddleLeft
             button.UseVisualStyleBackColor = False
@@ -503,6 +728,7 @@ Public Class SuperAdmin
             button.FlatAppearance.BorderColor = button.BackColor
             button.FlatAppearance.MouseOverBackColor = button.BackColor
             button.FlatAppearance.MouseDownBackColor = button.BackColor
+            navTop += 44
         Next
         btnLogin.SetBounds(14, sideBarSuperAdmin.ClientSize.Height - 56, sideBarSuperAdmin.ClientSize.Width - 28, 40)
         btnLogin.Anchor = AnchorStyles.Bottom Or AnchorStyles.Left Or AnchorStyles.Right
@@ -661,6 +887,14 @@ Public Class SuperAdmin
         LoadCurrentUserPhotoFromDb()
         LayoutPrimaryHeaders()
         LayoutAllReportDetails()
+        If embeddedAdminForm IsNot Nothing AndAlso Not embeddedAdminForm.IsDisposed Then
+            If embeddedAdminForm.welcomeadmin_label IsNot Nothing Then embeddedAdminForm.welcomeadmin_label.Text = CurrentFullName
+            InvokeChildMethod(embeddedAdminForm, "LoadAdminHeaderAvatar")
+        End If
+        If embeddedStaffForm IsNot Nothing AndAlso Not embeddedStaffForm.IsDisposed Then
+            If embeddedStaffForm.welcomestaff_label IsNot Nothing Then embeddedStaffForm.welcomestaff_label.Text = CurrentFullName
+            InvokeChildMethod(embeddedStaffForm, "LoadStaffHeaderAvatar")
+        End If
     End Sub
 
     Private Function GetInitialsFromName(fullName As String) As String
@@ -671,6 +905,10 @@ Public Class SuperAdmin
     End Function
 
     Private Sub HideAllPanels()
+        If embeddedAdminForm IsNot Nothing AndAlso Not embeddedAdminForm.IsDisposed Then embeddedAdminForm.Visible = False
+        If embeddedAdminHost IsNot Nothing Then embeddedAdminHost.Visible = False
+        If embeddedStaffForm IsNot Nothing AndAlso Not embeddedStaffForm.IsDisposed Then embeddedStaffForm.Visible = False
+        If embeddedStaffHost IsNot Nothing Then embeddedStaffHost.Visible = False
         If superAdminDynamicReportPanel IsNot Nothing Then superAdminDynamicReportPanel.Visible = False
         pnlDashboard.Visible = False
         pnlAccounts.Visible = False
@@ -954,8 +1192,10 @@ Public Class SuperAdmin
     End Sub
 
     Private Sub btnDashboard_Click(sender As Object, e As EventArgs) Handles btnDashboard.Click
+        If Not CanLeaveActiveStaffTransaction("Dashboard") Then Return
         ShowPrimaryView(pnlDashboard, "Dashboard")
         LoadSalesDashboardStats()
+        LoadDashboardTrend(dashboardTrendPeriod)
     End Sub
 
     Private Sub LayoutDashboardCards(sender As Object, e As EventArgs)
@@ -1306,6 +1546,7 @@ Public Class SuperAdmin
     End Sub
 
     Private Sub btnAccounts_Click(sender As Object, e As EventArgs) Handles btnAccounts.Click
+        If Not CanLeaveActiveStaffTransaction("Accounts") Then Return
         ShowPrimaryView(pnlAccounts, "Accounts")
         LoadAccounts()
     End Sub
@@ -1354,8 +1595,7 @@ Public Class SuperAdmin
         accountListCard.Controls.Add(accountsDataGrid)
         pnlAccounts.Controls.Add(accountListCard)
 
-        'ACCOUNT TABLE
-
+        ' ACCOUNT TABLE
         accountsDataGrid.BackgroundColor = Color.White
         accountsDataGrid.BorderStyle = BorderStyle.None
         accountsDataGrid.AllowUserToAddRows = False
@@ -1543,6 +1783,7 @@ Public Class SuperAdmin
 
     ' --- REPORTS HUB MATCHED TO ADMIN (7 REPORTS, PURCHASES REMOVED) ---
     Private Sub btnReports_Click(sender As Object, e As EventArgs) Handles btnReports.Click
+        If Not CanLeaveActiveStaffTransaction("Reports") Then Return
         ShowPrimaryView(pnlReports, "Reports")
     End Sub
 
@@ -1657,47 +1898,45 @@ Public Class SuperAdmin
         Next
     End Sub
 
-    'ROUNDED BUTTONS SA REPORTS BOZXZENGGG
     Private Function CreateSuperAdminReportCard(title As String, description As String, availableWidth As Integer) As Panel
         Dim cardWidth = If(availableWidth > 0, Math.Max(300, (availableWidth - 30) \ 2), 440)
         Dim card As New Panel With {
-        .Width = cardWidth,
-        .Height = 136,
-        .BackColor = Color.White,
-        .Margin = New Padding(0, 0, 14, 14),
-        .Padding = New Padding(16),
-        .BorderStyle = BorderStyle.None
-    }
+            .Width = cardWidth,
+            .Height = 136,
+            .BackColor = Color.White,
+            .Margin = New Padding(0, 0, 14, 14),
+            .Padding = New Padding(16),
+            .BorderStyle = BorderStyle.None
+        }
         AddSuperAdminCardOutline(card)
 
         Dim titleLabel As New Label With {
-        .Text = title,
-        .AutoSize = True,
-        .Font = New Font("Segoe UI", 11.0F, FontStyle.Bold),
-        .ForeColor = Color.FromArgb(35, 45, 40),
-        .Location = New Point(16, 14)
-    }
+            .Text = title,
+            .AutoSize = True,
+            .Font = New Font("Segoe UI", 11.0F, FontStyle.Bold),
+            .ForeColor = Color.FromArgb(35, 45, 40),
+            .Location = New Point(16, 14)
+        }
 
         Dim descriptionLabel As New Label With {
-        .Text = description,
-        .Font = New Font("Segoe UI", 9.0F),
-        .ForeColor = Color.Gray,
-        .Location = New Point(16, 44),
-        .Size = New Size(card.Width - 32, 36),
-        .Anchor = AnchorStyles.Top Or AnchorStyles.Left Or AnchorStyles.Right
-    }
+            .Text = description,
+            .Font = New Font("Segoe UI", 9.0F),
+            .ForeColor = Color.Gray,
+            .Location = New Point(16, 44),
+            .Size = New Size(card.Width - 32, 36),
+            .Anchor = AnchorStyles.Top Or AnchorStyles.Left Or AnchorStyles.Right
+        }
 
-        'THIS IS THE REPORT BUTTON ("View Report")
         Dim viewButton As New Button With {
-        .Text = "View Report",
-        .Size = New Size(132, 34),
-        .Location = New Point(16, 88),
-        .BackColor = Color.FromArgb(25, 120, 75),
-        .ForeColor = Color.White,
-        .FlatStyle = FlatStyle.Flat,
-        .Font = New Font("Segoe UI", 9.0F, FontStyle.Bold),
-        .Cursor = Cursors.Hand
-    }
+            .Text = "View Report",
+            .Size = New Size(132, 34),
+            .Location = New Point(16, 88),
+            .BackColor = Color.FromArgb(25, 120, 75),
+            .ForeColor = Color.White,
+            .FlatStyle = FlatStyle.Flat,
+            .Font = New Font("Segoe UI", 9.0F, FontStyle.Bold),
+            .Cursor = Cursors.Hand
+        }
         viewButton.FlatAppearance.BorderSize = 0
         viewButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(20, 100, 62)
 
@@ -1705,10 +1944,7 @@ Public Class SuperAdmin
         card.Controls.Add(descriptionLabel)
         card.Controls.Add(viewButton)
 
-        ' Smooth rounded corners for viewButton (blends against card.BackColor)
         ApplySmoothRoundedControl(viewButton, 8, Function() card.BackColor)
-
-        ' Smooth rounded corners for card (blends against card.Parent.BackColor)
         ApplySmoothRoundedControl(card, 12, Function() If(card.Parent IsNot Nothing, card.Parent.BackColor, Color.White))
 
         Select Case title
@@ -1728,7 +1964,6 @@ Public Class SuperAdmin
                 AddHandler viewButton.Click, Sub(s, e) employeeViewReport_Click(viewButton, EventArgs.Empty)
         End Select
 
-        ' Allow clicking anywhere on the report card (title, description, or card body)
         card.Cursor = Cursors.Hand
         titleLabel.Cursor = Cursors.Hand
         descriptionLabel.Cursor = Cursors.Hand
@@ -1741,33 +1976,33 @@ Public Class SuperAdmin
 
     Private Sub ApplySmoothRoundedControl(ctrl As Control, radius As Integer, getBlendColor As Func(Of Color))
         Dim updateRegion =
-        Sub()
-            If ctrl.Width <= 0 OrElse ctrl.Height <= 0 Then Return
-            Dim rect As New Rectangle(0, 0, ctrl.Width, ctrl.Height)
-            Using path As GraphicsPath = GetRoundPath(rect, radius)
-                Dim oldRegion = ctrl.Region
-                ctrl.Region = New Region(path)
-                If oldRegion IsNot Nothing Then oldRegion.Dispose()
-            End Using
-        End Sub
+            Sub()
+                If ctrl.Width <= 0 OrElse ctrl.Height <= 0 Then Return
+                Dim rect As New Rectangle(0, 0, ctrl.Width, ctrl.Height)
+                Using path As GraphicsPath = GetRoundPath(rect, radius)
+                    Dim oldRegion = ctrl.Region
+                    ctrl.Region = New Region(path)
+                    If oldRegion IsNot Nothing Then oldRegion.Dispose()
+                End Using
+            End Sub
 
         AddHandler ctrl.Paint,
-        Sub(s, e)
-            If ctrl.Width <= 0 OrElse ctrl.Height <= 0 Then Return
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias
-            e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality
-            Dim rect As New Rectangle(0, 0, ctrl.Width, ctrl.Height)
-            Using path As GraphicsPath = GetRoundPath(rect, radius),
-                  penSurface As New Pen(getBlendColor(), 2.0F)
-                e.Graphics.DrawPath(penSurface, path)
-            End Using
-        End Sub
+            Sub(s, e)
+                If ctrl.Width <= 0 OrElse ctrl.Height <= 0 Then Return
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias
+                e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality
+                Dim rect As New Rectangle(0, 0, ctrl.Width, ctrl.Height)
+                Using path As GraphicsPath = GetRoundPath(rect, radius),
+                      penSurface As New Pen(getBlendColor(), 2.0F)
+                    e.Graphics.DrawPath(penSurface, path)
+                End Using
+            End Sub
 
         AddHandler ctrl.Resize,
-        Sub(s, e)
-            updateRegion()
-            ctrl.Invalidate()
-        End Sub
+            Sub(s, e)
+                updateRegion()
+                ctrl.Invalidate()
+            End Sub
 
         updateRegion()
     End Sub
@@ -1896,9 +2131,9 @@ Public Class SuperAdmin
             ApplyDashboardRoundedCorners(card, 14)
         Else
             gridContainer.SetBounds(horizontalPadding,
-                                     gridTop,
-                                     contentWidth,
-                                     Math.Max(1, reportPage.ClientSize.Height - gridTop - horizontalPadding))
+                                    gridTop,
+                                    contentWidth,
+                                    Math.Max(1, reportPage.ClientSize.Height - gridTop - horizontalPadding))
             gridContainer.BackColor = Color.White
             gridContainer.BorderStyle = BorderStyle.None
             ApplyDashboardRoundedCorners(gridContainer, 14)
@@ -1937,27 +2172,27 @@ Public Class SuperAdmin
 
         If reportStyledToolbars.Add(toolbar) Then
             AddHandler toolbar.Paint,
-            Sub(sender, e)
-                Dim panel = DirectCast(sender, Panel)
-                If panel.ClientRectangle.Width <= 0 OrElse panel.ClientRectangle.Height <= 0 Then Return
+                Sub(sender, e)
+                    Dim panel = DirectCast(sender, Panel)
+                    If panel.ClientRectangle.Width <= 0 OrElse panel.ClientRectangle.Height <= 0 Then Return
 
-                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias
-                e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality
+                    e.Graphics.SmoothingMode = SmoothingMode.AntiAlias
+                    e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality
 
-                Using brush As New LinearGradientBrush(panel.ClientRectangle, Color.White, Color.FromArgb(214, 246, 230), 0.0F)
-                    e.Graphics.FillRectangle(brush, panel.ClientRectangle)
-                End Using
+                    Using brush As New LinearGradientBrush(panel.ClientRectangle, Color.White, Color.FromArgb(214, 246, 230), 0.0F)
+                        e.Graphics.FillRectangle(brush, panel.ClientRectangle)
+                    End Using
 
-                Dim parentBlend = If(panel.Parent IsNot Nothing, panel.Parent.BackColor, Color.White)
-                DrawSmoothEdgeBlend(e.Graphics, panel.ClientSize, 16, parentBlend)
-            End Sub
+                    Dim parentBlend = If(panel.Parent IsNot Nothing, panel.Parent.BackColor, Color.White)
+                    DrawSmoothEdgeBlend(e.Graphics, panel.ClientSize, 16, parentBlend)
+                End Sub
 
             AddHandler toolbar.Resize,
-            Sub(sender, e)
-                Dim panel = DirectCast(sender, Panel)
-                ApplySmoothRegion(panel, 16)
-                panel.Invalidate()
-            End Sub
+                Sub(sender, e)
+                    Dim panel = DirectCast(sender, Panel)
+                    ApplySmoothRegion(panel, 16)
+                    panel.Invalidate()
+                End Sub
         End If
 
         ApplySmoothRegion(toolbar, 16)
@@ -1972,9 +2207,9 @@ Public Class SuperAdmin
             backButton = TryCast(toolbar.Controls("reportBackButton"), Button)
             If backButton Is Nothing Then
                 backButton = New Button With {
-                .Name = "reportBackButton",
-                .Cursor = Cursors.Hand
-            }
+                    .Name = "reportBackButton",
+                    .Cursor = Cursors.Hand
+                }
                 AddHandler backButton.Click, Sub(sender, e) ShowPrimaryView(pnlReports, "Reports")
                 toolbar.Controls.Add(backButton)
             End If
@@ -1997,11 +2232,11 @@ Public Class SuperAdmin
         If Not Equals(backButton.Tag, "SmoothReportBackButton") Then
             AddHandler backButton.Paint, AddressOf SuperAdminReportBackButton_Paint
             AddHandler backButton.Resize,
-            Sub(sender, e)
-                Dim btn = DirectCast(sender, Button)
-                ApplySmoothRegion(btn, 8)
-                btn.Invalidate()
-            End Sub
+                Sub(sender, e)
+                    Dim btn = DirectCast(sender, Button)
+                    ApplySmoothRegion(btn, 8)
+                    btn.Invalidate()
+                End Sub
             backButton.Tag = "SmoothReportBackButton"
         End If
 
@@ -2017,7 +2252,6 @@ Public Class SuperAdmin
         e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality
         e.Graphics.CompositingQuality = CompositingQuality.HighQuality
 
-        ' White back arrow centered inside the button
         Dim cx As Integer = button.ClientSize.Width \ 2
         Dim cy As Integer = button.ClientSize.Height \ 2
         Using pen As New Pen(Color.White, 2.2F)
@@ -2028,10 +2262,9 @@ Public Class SuperAdmin
             e.Graphics.DrawLine(pen, cx - 7, cy, cx + 1, cy + 6)
         End Using
 
-        ' Match the left side of the toolbar gradient where the back button sits
         Dim blendColor As Color = If(button.Parent Is panelRetailSalesReport OrElse (button.Parent IsNot Nothing AndAlso button.Parent.Name.IndexOf("Report", StringComparison.OrdinalIgnoreCase) >= 0),
-                                 Color.White,
-                                 If(button.Parent IsNot Nothing, button.Parent.BackColor, Color.White))
+                                     Color.White,
+                                     If(button.Parent IsNot Nothing, button.Parent.BackColor, Color.White))
 
         DrawSmoothEdgeBlend(e.Graphics, button.ClientSize, 8, blendColor)
     End Sub
@@ -2177,7 +2410,7 @@ Public Class SuperAdmin
     ' --- REPORT CLICK HANDLERS (ALL 7 REPORTS) ---
     Private Async Sub retailViewReport_Click(sender As Object, e As EventArgs) Handles retailViewReport.Click
         Await ShowSalesReport(pnlRetailSalesReport, retailDataGrid, Nothing,
-                        "retailTransactionID", "retailDate", "retailCustomer", "retailCashier", "retailType", "retailTotal", "retailStatus", retailGenerated, True)
+                              "retailTransactionID", "retailDate", "retailCustomer", "retailCashier", "retailType", "retailTotal", "retailStatus", retailGenerated, True)
     End Sub
 
     Private Sub inventoryViewReport_Click(sender As Object, e As EventArgs) Handles inventoryViewReport.Click
@@ -2678,10 +2911,14 @@ Public Class SuperAdmin
                                               numAmount.Focus()
                                               Return
                                           End If
-                                          Dim repo As New SalesRepository()
-                                          repo.AddExpense(cboCategory.Text, txtDesc.Text.Trim(), numAmount.Value, dtpExpenseDate.Value.Date)
-                                          modal.DialogResult = DialogResult.OK
-                                          modal.Close()
+                                          Try
+                                              Dim repo As New SalesRepository()
+                                              repo.AddExpense(cboCategory.Text, txtDesc.Text.Trim(), numAmount.Value, dtpExpenseDate.Value.Date)
+                                              modal.DialogResult = DialogResult.OK
+                                              modal.Close()
+                                          Catch ex As Exception
+                                              ThemedMessageBox.Show("Could not save expense: " & ex.Message, "Expense Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+                                          End Try
                                       End Sub
 
             modal.Controls.Add(body)
@@ -2741,17 +2978,17 @@ Public Class SuperAdmin
     End Sub
 
     Private Async Function ShowSalesReport(reportPanel As Panel,
-                                grid As DataGridView,
-                                saleMode As String,
-                                idColumn As String,
-                                dateColumn As String,
-                                customerColumn As String,
-                                cashierColumn As String,
-                                typeColumn As String,
-                                totalColumn As String,
-                                statusColumn As String,
-                                generatedLabel As TextBox,
-                                Optional useSalesReportFilters As Boolean = False) As Task
+                                           grid As DataGridView,
+                                           saleMode As String,
+                                           idColumn As String,
+                                           dateColumn As String,
+                                           customerColumn As String,
+                                           cashierColumn As String,
+                                           typeColumn As String,
+                                           totalColumn As String,
+                                           statusColumn As String,
+                                           generatedLabel As TextBox,
+                                           Optional useSalesReportFilters As Boolean = False) As Task
         Try
             Dim columnNames = {idColumn, dateColumn, customerColumn, cashierColumn, typeColumn, totalColumn, statusColumn}
             Dim propertyNames = {"TransactionID", "SaleDate", "Customer", "Cashier", "SaleType", "Total", "Status"}
@@ -2773,8 +3010,8 @@ Public Class SuperAdmin
                 saleMode = If(salesTransactionFilter.SelectedIndex <= 0, Nothing, CStr(salesTransactionFilter.SelectedItem))
             End If
             grid.DataSource = Await Task.Run(Function() New SalesRepository().GetTransactionReport(saleMode,
-                                                                                                  fromDate:=fromDate,
-                                                                                                  throughDateExclusive:=throughDateExclusive))
+                                                                                                   fromDate:=fromDate,
+                                                                                                   throughDateExclusive:=throughDateExclusive))
             grid.Columns(dateColumn).DefaultCellStyle.Format = "g"
             grid.Columns(totalColumn).DefaultCellStyle.Format = "₱#,##0.00"
             grid.Columns(idColumn).HeaderText = "Transaction ID"
@@ -2955,168 +3192,168 @@ Public Class SuperAdmin
     End Sub
 
     Private Sub AddSalesReportFilterButtonGroup(parent As Control,
-                                            options As String(),
-                                            buttons As Dictionary(Of String, Button),
-                                            left As Integer,
-                                            top As Integer,
-                                            onSelect As Action(Of String),
-                                            buttonWidth As Integer,
-                                            buttonHeight As Integer)
+                                                options As String(),
+                                                buttons As Dictionary(Of String, Button),
+                                                left As Integer,
+                                                top As Integer,
+                                                onSelect As Action(Of String),
+                                                buttonWidth As Integer,
+                                                buttonHeight As Integer)
         If parent Is Nothing OrElse options Is Nothing OrElse buttons Is Nothing Then Return
 
         Dim buildSalesFilterPath As Func(Of RectangleF, Single, Drawing2D.GraphicsPath) =
-        Function(rect As RectangleF, radius As Single) As Drawing2D.GraphicsPath
-            Dim p As New Drawing2D.GraphicsPath()
-            Dim d As Single = Math.Max(1.0F, radius * 2.0F)
-            d = Math.Min(d, Math.Min(rect.Width, rect.Height))
-            If radius <= 0.0F OrElse rect.Width <= 0.0F OrElse rect.Height <= 0.0F Then
-                p.AddRectangle(rect)
+            Function(rect As RectangleF, radius As Single) As Drawing2D.GraphicsPath
+                Dim p As New Drawing2D.GraphicsPath()
+                Dim d As Single = Math.Max(1.0F, radius * 2.0F)
+                d = Math.Min(d, Math.Min(rect.Width, rect.Height))
+                If radius <= 0.0F OrElse rect.Width <= 0.0F OrElse rect.Height <= 0.0F Then
+                    p.AddRectangle(rect)
+                    p.CloseFigure()
+                    Return p
+                End If
+                p.AddArc(rect.Left, rect.Top, d, d, 180.0F, 90.0F)
+                p.AddArc(rect.Right - d, rect.Top, d, d, 270.0F, 90.0F)
+                p.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0.0F, 90.0F)
+                p.AddArc(rect.Left, rect.Bottom - d, d, d, 90.0F, 90.0F)
                 p.CloseFigure()
                 Return p
-            End If
-            p.AddArc(rect.Left, rect.Top, d, d, 180.0F, 90.0F)
-            p.AddArc(rect.Right - d, rect.Top, d, d, 270.0F, 90.0F)
-            p.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0.0F, 90.0F)
-            p.AddArc(rect.Left, rect.Bottom - d, d, d, 90.0F, 90.0F)
-            p.CloseFigure()
-            Return p
-        End Function
+            End Function
 
         Dim attachSmoothSalesFilterBtn As Action(Of Button, Single) =
-        Sub(btn As Button, cornerRadius As Single)
-            Try
-                Dim btnProp = GetType(Control).GetProperty("DoubleBuffered", Reflection.BindingFlags.Instance Or Reflection.BindingFlags.NonPublic)
-                If btnProp IsNot Nothing Then btnProp.SetValue(btn, True, Nothing)
-            Catch
-            End Try
+            Sub(btn As Button, cornerRadius As Single)
+                Try
+                    Dim btnProp = GetType(Control).GetProperty("DoubleBuffered", BindingFlags.Instance Or BindingFlags.NonPublic)
+                    If btnProp IsNot Nothing Then btnProp.SetValue(btn, True, Nothing)
+                Catch
+                End Try
 
-            Dim isHovered As Boolean = False
-            Dim isPressed As Boolean = False
+                Dim isHovered As Boolean = False
+                Dim isPressed As Boolean = False
 
-            Dim syncFilterRegion As Action =
-                Sub()
-                    If btn.Width <= 1 OrElse btn.Height <= 1 Then Return
-                    Dim clipRect As New RectangleF(0.0F, 0.0F, CSng(btn.Width), CSng(btn.Height))
-                    Using path As Drawing2D.GraphicsPath = buildSalesFilterPath(clipRect, cornerRadius + 1.0F)
-                        Dim oldRegion = btn.Region
-                        btn.Region = New Region(path)
-                        If oldRegion IsNot Nothing Then oldRegion.Dispose()
-                    End Using
-                End Sub
+                Dim syncFilterRegion As Action =
+                    Sub()
+                        If btn.Width <= 1 OrElse btn.Height <= 1 Then Return
+                        Dim clipRect As New RectangleF(0.0F, 0.0F, CSng(btn.Width), CSng(btn.Height))
+                        Using path As Drawing2D.GraphicsPath = buildSalesFilterPath(clipRect, cornerRadius + 1.0F)
+                            Dim oldRegion = btn.Region
+                            btn.Region = New Region(path)
+                            If oldRegion IsNot Nothing Then oldRegion.Dispose()
+                        End Using
+                    End Sub
 
-            syncFilterRegion()
+                syncFilterRegion()
 
-            AddHandler btn.HandleCreated,
-                Sub(sender, e)
-                    syncFilterRegion()
-                    btn.Invalidate()
-                End Sub
-
-            AddHandler btn.Resize,
-                Sub(sender, e)
-                    syncFilterRegion()
-                    btn.Invalidate()
-                End Sub
-
-            AddHandler btn.MouseEnter,
-                Sub(sender, e)
-                    isHovered = True
-                    btn.Invalidate()
-                End Sub
-
-            AddHandler btn.MouseLeave,
-                Sub(sender, e)
-                    isHovered = False
-                    isPressed = False
-                    btn.Invalidate()
-                End Sub
-
-            AddHandler btn.MouseDown,
-                Sub(sender, e)
-                    If e.Button = MouseButtons.Left Then
-                        isPressed = True
+                AddHandler btn.HandleCreated,
+                    Sub(sender, e)
+                        syncFilterRegion()
                         btn.Invalidate()
-                    End If
-                End Sub
+                    End Sub
 
-            AddHandler btn.MouseUp,
-                Sub(sender, e)
-                    isPressed = False
-                    btn.Invalidate()
-                End Sub
+                AddHandler btn.Resize,
+                    Sub(sender, e)
+                        syncFilterRegion()
+                        btn.Invalidate()
+                    End Sub
 
-            AddHandler btn.Paint,
-                Sub(sender, e)
-                    If btn.ClientSize.Width <= 2 OrElse btn.ClientSize.Height <= 2 Then Return
+                AddHandler btn.MouseEnter,
+                    Sub(sender, e)
+                        isHovered = True
+                        btn.Invalidate()
+                    End Sub
 
-                    Dim g As Graphics = e.Graphics
-                    g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
-                    g.PixelOffsetMode = Drawing2D.PixelOffsetMode.HighQuality
-                    g.CompositingQuality = Drawing2D.CompositingQuality.HighQuality
-                    g.InterpolationMode = Drawing2D.InterpolationMode.HighQualityBicubic
+                AddHandler btn.MouseLeave,
+                    Sub(sender, e)
+                        isHovered = False
+                        isPressed = False
+                        btn.Invalidate()
+                    End Sub
 
-                    Dim hostBg As Color = Color.White
-                    If btn.Parent IsNot Nothing AndAlso btn.Parent.BackColor <> Color.Transparent Then
-                        hostBg = btn.Parent.BackColor
-                    End If
-                    g.Clear(hostBg)
-
-                    Dim activeGreen As Color = Color.FromArgb(20, 100, 60)
-                    Dim inactiveFill As Color = Color.FromArgb(235, 246, 240)
-                    Dim hoverInactiveFill As Color = Color.FromArgb(222, 240, 230)
-                    Dim pressInactiveFill As Color = Color.FromArgb(210, 232, 218)
-
-                    Dim isActive As Boolean = (btn.ForeColor = Color.White) OrElse (btn.BackColor = activeGreen)
-                    Dim fillColor As Color
-                    Dim textColor As Color
-
-                    If isActive Then
-                        fillColor = If(isPressed OrElse isHovered, Color.FromArgb(24, 132, 82), activeGreen)
-                        textColor = Color.White
-                    Else
-                        If isPressed Then
-                            fillColor = pressInactiveFill
-                        ElseIf isHovered Then
-                            fillColor = hoverInactiveFill
-                        Else
-                            fillColor = If(btn.BackColor <> Color.Transparent, btn.BackColor, inactiveFill)
+                AddHandler btn.MouseDown,
+                    Sub(sender, e)
+                        If e.Button = MouseButtons.Left Then
+                            isPressed = True
+                            btn.Invalidate()
                         End If
-                        textColor = If(btn.ForeColor <> Color.Transparent, btn.ForeColor, activeGreen)
-                    End If
+                    End Sub
 
-                    Dim drawRect As New RectangleF(1.0F, 1.0F, btn.ClientSize.Width - 2.0F, btn.ClientSize.Height - 2.0F)
-                    Dim safeRadius As Single = Math.Min(cornerRadius, Math.Min(drawRect.Width, drawRect.Height) / 2.0F)
+                AddHandler btn.MouseUp,
+                    Sub(sender, e)
+                        isPressed = False
+                        btn.Invalidate()
+                    End Sub
 
-                    Using fillPath As Drawing2D.GraphicsPath = buildSalesFilterPath(drawRect, safeRadius),
-                          brush As New SolidBrush(fillColor)
-                        g.FillPath(brush, fillPath)
-                    End Using
+                AddHandler btn.Paint,
+                    Sub(sender, e)
+                        If btn.ClientSize.Width <= 2 OrElse btn.ClientSize.Height <= 2 Then Return
 
-                    TextRenderer.DrawText(
-                        g,
-                        btn.Text,
-                        btn.Font,
-                        Rectangle.Round(drawRect),
-                        textColor,
-                        TextFormatFlags.HorizontalCenter Or TextFormatFlags.VerticalCenter Or TextFormatFlags.SingleLine Or TextFormatFlags.EndEllipsis
-                    )
-                End Sub
-        End Sub
+                        Dim g As Graphics = e.Graphics
+                        g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+                        g.PixelOffsetMode = Drawing2D.PixelOffsetMode.HighQuality
+                        g.CompositingQuality = Drawing2D.CompositingQuality.HighQuality
+                        g.InterpolationMode = Drawing2D.InterpolationMode.HighQualityBicubic
+
+                        Dim hostBg As Color = Color.White
+                        If btn.Parent IsNot Nothing AndAlso btn.Parent.BackColor <> Color.Transparent Then
+                            hostBg = btn.Parent.BackColor
+                        End If
+                        g.Clear(hostBg)
+
+                        Dim activeGreen As Color = Color.FromArgb(20, 100, 60)
+                        Dim inactiveFill As Color = Color.FromArgb(235, 246, 240)
+                        Dim hoverInactiveFill As Color = Color.FromArgb(222, 240, 230)
+                        Dim pressInactiveFill As Color = Color.FromArgb(210, 232, 218)
+
+                        Dim isActive As Boolean = (btn.ForeColor = Color.White) OrElse (btn.BackColor = activeGreen)
+                        Dim fillColor As Color
+                        Dim textColor As Color
+
+                        If isActive Then
+                            fillColor = If(isPressed OrElse isHovered, Color.FromArgb(24, 132, 82), activeGreen)
+                            textColor = Color.White
+                        Else
+                            If isPressed Then
+                                fillColor = pressInactiveFill
+                            ElseIf isHovered Then
+                                fillColor = hoverInactiveFill
+                            Else
+                                fillColor = If(btn.BackColor <> Color.Transparent, btn.BackColor, inactiveFill)
+                            End If
+                            textColor = If(btn.ForeColor <> Color.Transparent, btn.ForeColor, activeGreen)
+                        End If
+
+                        Dim drawRect As New RectangleF(1.0F, 1.0F, btn.ClientSize.Width - 2.0F, btn.ClientSize.Height - 2.0F)
+                        Dim safeRadius As Single = Math.Min(cornerRadius, Math.Min(drawRect.Width, drawRect.Height) / 2.0F)
+
+                        Using fillPath As Drawing2D.GraphicsPath = buildSalesFilterPath(drawRect, safeRadius),
+                              brush As New SolidBrush(fillColor)
+                            g.FillPath(brush, fillPath)
+                        End Using
+
+                        TextRenderer.DrawText(
+                            g,
+                            btn.Text,
+                            btn.Font,
+                            Rectangle.Round(drawRect),
+                            textColor,
+                            TextFormatFlags.HorizontalCenter Or TextFormatFlags.VerticalCenter Or TextFormatFlags.SingleLine Or TextFormatFlags.EndEllipsis
+                        )
+                    End Sub
+            End Sub
 
         Dim x = left
         For Each optionText In options
             Dim currentOption = optionText
             Dim button As New Button With {
-            .Text = currentOption,
-            .Size = New Size(buttonWidth, buttonHeight),
-            .Location = New Point(x, top),
-            .Font = New Font("Segoe UI", 9.0F, FontStyle.Bold),
-            .BackColor = Color.FromArgb(235, 246, 240),
-            .ForeColor = Color.FromArgb(20, 100, 60),
-            .FlatStyle = FlatStyle.Flat,
-            .Cursor = Cursors.Hand,
-            .UseVisualStyleBackColor = False
-        }
+                .Text = currentOption,
+                .Size = New Size(buttonWidth, buttonHeight),
+                .Location = New Point(x, top),
+                .Font = New Font("Segoe UI", 9.0F, FontStyle.Bold),
+                .BackColor = Color.FromArgb(235, 246, 240),
+                .ForeColor = Color.FromArgb(20, 100, 60),
+                .FlatStyle = FlatStyle.Flat,
+                .Cursor = Cursors.Hand,
+                .UseVisualStyleBackColor = False
+            }
             button.FlatAppearance.BorderSize = 0
             button.FlatAppearance.MouseOverBackColor = Color.Transparent
             button.FlatAppearance.MouseDownBackColor = Color.Transparent
@@ -3277,7 +3514,13 @@ Public Class SuperAdmin
                 Dim content As New Panel With {.Dock = DockStyle.Fill, .AutoScroll = True, .BackColor = Color.White}
                 Dim isWholesaleReceipt = String.Equals(DbText(sale, "sale_mode"), "Wholesale", StringComparison.OrdinalIgnoreCase)
                 Dim isEPaymentReceipt = String.Equals(DbText(sale, "payment_method"), "E-payment", StringComparison.OrdinalIgnoreCase)
-                Dim salePanel As New Panel With {.Location = New Point(20, 12), .Size = New Size(646, If(isWholesaleReceipt, 340, If(isEPaymentReceipt, 286, 224))), .BorderStyle = BorderStyle.FixedSingle, .BackColor = Color.White}
+                Dim customerTin = DbText(sale, "customer_tin")
+                Dim hasTin = Not String.IsNullOrWhiteSpace(customerTin)
+                Dim birOrNumber = DbText(sale, "bir_or_number")
+                Dim hasBirOr = Not String.IsNullOrWhiteSpace(birOrNumber)
+                Dim hasTaxRow = hasTin OrElse hasBirOr
+                Dim salePanelHeight = If(isWholesaleReceipt, 340, If(isEPaymentReceipt, 286, 224)) + If(hasTaxRow, 54, 0)
+                Dim salePanel As New Panel With {.Location = New Point(20, 12), .Size = New Size(646, salePanelHeight), .BorderStyle = BorderStyle.FixedSingle, .BackColor = Color.White}
                 salePanel.Controls.Add(New Label With {.Text = "SALE INFORMATION", .AutoSize = True, .Font = New Font("Segoe UI", 10.0F, FontStyle.Bold), .ForeColor = Color.FromArgb(20, 100, 60), .Location = New Point(16, 13)})
                 AddReceiptDetailField(salePanel, "Sale Type", DbText(sale, "sale_mode"), 16, 48)
                 If isWholesaleReceipt Then
@@ -3291,6 +3534,8 @@ Public Class SuperAdmin
                     Dim paymentDescription = If(isEPaymentReceipt, "E-payment · " & DbText(sale, "payment_provider"), If(String.IsNullOrWhiteSpace(DbText(sale, "payment_method")), "Cash", DbText(sale, "payment_method")))
                     AddReceiptDetailField(salePanel, "Mode of Payment", paymentDescription, 16, 264)
                     AddReceiptDetailField(salePanel, "Cashier Initials", ReceiptStaffInitials(DbText(sale, "cashier_initials")), 326, 264)
+                    If hasTin Then AddReceiptDetailField(salePanel, "TIN ID", customerTin, 16, 318)
+                    If hasBirOr Then AddReceiptDetailField(salePanel, "BIR Sales Invoice No.", birOrNumber, If(hasTin, 326, 16), 318)
                 Else
                     AddReceiptDetailField(salePanel, "Customer Type", DbText(sale, "customer_type"), 326, 48)
                     AddReceiptDetailField(salePanel, "Customer", If(String.IsNullOrWhiteSpace(DbText(sale, "customer_name")), "Walk-in", DbText(sale, "customer_name")), 16, 102)
@@ -3302,9 +3547,12 @@ Public Class SuperAdmin
                         AddReceiptDetailField(salePanel, "Account Name", DbText(sale, "payment_account_name"), 16, 214)
                         AddReceiptDetailField(salePanel, "Reference No.", DbText(sale, "payment_reference_number"), 326, 214)
                     End If
+                    Dim taxRowY = If(isEPaymentReceipt, 268, 214)
+                    If hasTin Then AddReceiptDetailField(salePanel, "TIN ID", customerTin, 16, taxRowY)
+                    If hasBirOr Then AddReceiptDetailField(salePanel, "BIR Sales Invoice No.", birOrNumber, If(hasTin, 326, 16), taxRowY)
                 End If
 
-                Dim itemHeadingTop = If(isWholesaleReceipt, 368, If(isEPaymentReceipt, 314, 252))
+                Dim itemHeadingTop = salePanel.Bottom + 16
                 Dim itemHeading As New Label With {.Text = "ITEMS", .AutoSize = True, .Font = New Font("Segoe UI", 10.0F, FontStyle.Bold), .ForeColor = Color.FromArgb(20, 100, 60), .Location = New Point(22, itemHeadingTop)}
                 Dim itemsContainer As New Panel With {
                     .Location = New Point(20, itemHeadingTop + 30),
@@ -3489,6 +3737,12 @@ Public Class SuperAdmin
                 If Not String.IsNullOrWhiteSpace(DbText(sale, "payment_reference_number")) Then lines.Add("Payment Reference No.: " & DbText(sale, "payment_reference_number"))
             End If
         End If
+        If Not String.IsNullOrWhiteSpace(DbText(sale, "customer_tin")) Then
+            lines.Add("TIN: " & DbText(sale, "customer_tin"))
+        End If
+        If Not String.IsNullOrWhiteSpace(DbText(sale, "bir_or_number")) Then
+            lines.Add("BIR Sales Invoice No.: " & DbText(sale, "bir_or_number"))
+        End If
         lines.Add(New String("-"c, 76))
         lines.Add("ITEMS")
         For Each row As DataRow In details.Rows
@@ -3501,7 +3755,8 @@ Public Class SuperAdmin
                       Convert.ToDecimal(row("unit_price")).ToString("N2", CultureInfo.InvariantCulture) & " = PHP " &
                       Convert.ToDecimal(row("line_total")).ToString("N2", CultureInfo.InvariantCulture))
         Next
-        If details.AsEnumerable().Any(Function(row) Not row.IsNull("is_prescription") AndAlso Convert.ToBoolean(row("is_prescription"))) Then
+        If Not String.Equals(DbText(sale, "sale_mode"), "Wholesale", StringComparison.OrdinalIgnoreCase) AndAlso
+           details.AsEnumerable().Any(Function(row) Not row.IsNull("is_prescription") AndAlso Convert.ToBoolean(row("is_prescription"))) Then
             lines.Add(New String("-"c, 76))
             lines.Add("PRESCRIPTION INFORMATION")
             lines.Add("Prescription No.: " & DbText(sale, "prescription_no"))
@@ -3516,6 +3771,7 @@ Public Class SuperAdmin
         lines.Add(If(String.Equals(DbText(sale, "payment_method"), "E-payment", StringComparison.OrdinalIgnoreCase), "Amount Paid: PHP ", "Cash Received: PHP ") & Convert.ToDecimal(sale("amount_received")).ToString("N2", CultureInfo.InvariantCulture))
         lines.Add("Change: PHP " & Convert.ToDecimal(sale("change_amount")).ToString("N2", CultureInfo.InvariantCulture))
         lines.Add("Thank you for your purchase!")
+        lines.Add("System Transaction Copy - Not an Official BIR Invoice")
         Return lines
     End Function
 
@@ -3573,7 +3829,8 @@ Public Class SuperAdmin
     End Sub
 
     Private Sub SetActiveNavigation(activePage As String)
-        For Each button As Button In {btnDashboard, btnAccounts, btnReports}
+        Dim buttons = If(superAdminNavButtons, New Button() {btnDashboard, btnAccounts, btnReports})
+        For Each button As Button In buttons
             Dim isActive = String.Equals(Convert.ToString(button.Tag), activePage, StringComparison.OrdinalIgnoreCase)
             button.BackColor = If(isActive, Color.White, Color.FromArgb(18, 101, 54))
             button.ForeColor = If(isActive, Color.FromArgb(20, 100, 60), Color.White)
@@ -3582,6 +3839,7 @@ Public Class SuperAdmin
             button.FlatAppearance.BorderColor = button.BackColor
             button.FlatAppearance.MouseOverBackColor = button.BackColor
             button.FlatAppearance.MouseDownBackColor = button.BackColor
+            button.Invalidate()
         Next
     End Sub
 
@@ -3662,6 +3920,7 @@ Public Class SuperAdmin
     End Sub
 
     Private Sub LogoutBtn_Click(sender As Object, e As EventArgs) Handles btnLogin.Click
+        If Not CanLeaveActiveStaffTransaction("Logout") Then Return
         If Not LogoutConfirmationDialog.Confirm(Me) Then Return
         Me.Close()
     End Sub
@@ -3770,8 +4029,6 @@ Public Class SuperAdmin
         ShowAccountDialog(GetAccountDetails(userId))
     End Sub
 
-
-    'INCLUDED DITO YUNG ROUNDED TOGGLE PILL BRUHH
     Private Sub ToggleAccount(userId As Integer, rowIndex As Integer)
         Dim active As Boolean = accountsDataGrid.Rows(rowIndex).Cells("accountStatus").Value.ToString() = "Active"
         Execute("UPDATE users SET is_active=@active WHERE user_id=@id", Not active, userId)
@@ -3846,7 +4103,6 @@ Public Class SuperAdmin
         Dim knobTop = switchTop + (switchHeight - knobSize) \ 2
         Dim trackColor = If(isActive, Color.FromArgb(24, 126, 76), Color.FromArgb(200, 55, 55))
 
-        ' Single smooth pill path instead of separate circles + rectangle
         DrawAccountPill(e.Graphics, switchBounds, trackColor, Color.Transparent, switchHeight \ 2)
 
         Using knobBrush As New SolidBrush(Color.White), borderPen As New Pen(Color.FromArgb(180, 185, 190), 1.0F)
@@ -4224,13 +4480,13 @@ Public Class SuperAdmin
         Return True
     End Function
 
-    'SMOOTH BUTTON HELPER
+    ' SMOOTH BUTTON HELPER
     Private Sub ApplySmoothPhotoButtonStyle(btn As Button,
-                                        radius As Single,
-                                        normalColor As Color,
-                                        hoverColor As Color,
-                                        downColor As Color,
-                                        Optional disabledColor As Color = Nothing)
+                                            radius As Single,
+                                            normalColor As Color,
+                                            hoverColor As Color,
+                                            downColor As Color,
+                                            Optional disabledColor As Color = Nothing)
         If btn Is Nothing Then Return
 
         btn.FlatStyle = FlatStyle.Flat
@@ -4240,7 +4496,7 @@ Public Class SuperAdmin
         btn.UseVisualStyleBackColor = False
 
         Try
-            Dim prop = GetType(Control).GetProperty("DoubleBuffered", Reflection.BindingFlags.Instance Or Reflection.BindingFlags.NonPublic)
+            Dim prop = GetType(Control).GetProperty("DoubleBuffered", BindingFlags.Instance Or BindingFlags.NonPublic)
             If prop IsNot Nothing Then prop.SetValue(btn, True, Nothing)
         Catch
         End Try
@@ -4249,121 +4505,121 @@ Public Class SuperAdmin
         Dim isPressed As Boolean = False
 
         Dim updateRegion As Action =
-        Sub()
-            If btn.Width <= 1 OrElse btn.Height <= 1 Then Return
-            Dim clipRect As New RectangleF(0.5F, 0.5F, btn.Width - 1.0F, btn.Height - 1.0F)
-            Using path As GraphicsPath = GetRoundPath(clipRect, radius)
-                Dim oldRegion = btn.Region
-                btn.Region = New Region(path)
-                oldRegion?.Dispose()
-            End Using
-        End Sub
+            Sub()
+                If btn.Width <= 1 OrElse btn.Height <= 1 Then Return
+                Dim clipRect As New RectangleF(0.5F, 0.5F, btn.Width - 1.0F, btn.Height - 1.0F)
+                Using path As GraphicsPath = GetRoundPath(clipRect, radius)
+                    Dim oldRegion = btn.Region
+                    btn.Region = New Region(path)
+                    oldRegion?.Dispose()
+                End Using
+            End Sub
 
         updateRegion()
 
         AddHandler btn.HandleCreated,
-        Sub()
-            updateRegion()
-            btn.Invalidate()
-        End Sub
+            Sub()
+                updateRegion()
+                btn.Invalidate()
+            End Sub
 
         AddHandler btn.Resize,
-        Sub()
-            updateRegion()
-            btn.Invalidate()
-        End Sub
+            Sub()
+                updateRegion()
+                btn.Invalidate()
+            End Sub
 
         AddHandler btn.EnabledChanged,
-        Sub()
-            If Not btn.Enabled Then
-                isHovered = False
-                isPressed = False
-            End If
-            btn.Invalidate()
-        End Sub
+            Sub()
+                If Not btn.Enabled Then
+                    isHovered = False
+                    isPressed = False
+                End If
+                btn.Invalidate()
+            End Sub
 
         AddHandler btn.MouseEnter,
-        Sub()
-            If btn.Enabled Then
-                isHovered = True
-                btn.Invalidate()
-            End If
-        End Sub
+            Sub()
+                If btn.Enabled Then
+                    isHovered = True
+                    btn.Invalidate()
+                End If
+            End Sub
 
         AddHandler btn.MouseLeave,
-        Sub()
-            isHovered = False
-            isPressed = False
-            btn.Invalidate()
-        End Sub
+            Sub()
+                isHovered = False
+                isPressed = False
+                btn.Invalidate()
+            End Sub
 
         AddHandler btn.MouseDown,
-        Sub(sender, e)
-            If btn.Enabled AndAlso e.Button = MouseButtons.Left Then
-                isPressed = True
-                btn.Invalidate()
-            End If
-        End Sub
+            Sub(sender, e)
+                If btn.Enabled AndAlso e.Button = MouseButtons.Left Then
+                    isPressed = True
+                    btn.Invalidate()
+                End If
+            End Sub
 
         AddHandler btn.MouseUp,
-        Sub()
-            isPressed = False
-            btn.Invalidate()
-        End Sub
+            Sub()
+                isPressed = False
+                btn.Invalidate()
+            End Sub
 
         AddHandler btn.Paint,
-        Sub(sender, e)
-            Dim target = TryCast(sender, Button)
-            If target Is Nothing OrElse target.ClientSize.Width <= 1 OrElse target.ClientSize.Height <= 1 Then Return
+            Sub(sender, e)
+                Dim target = TryCast(sender, Button)
+                If target Is Nothing OrElse target.ClientSize.Width <= 1 OrElse target.ClientSize.Height <= 1 Then Return
 
-            Dim g As Graphics = e.Graphics
-            g.SmoothingMode = SmoothingMode.AntiAlias
-            g.PixelOffsetMode = PixelOffsetMode.HighQuality
-            g.CompositingQuality = CompositingQuality.HighQuality
-            g.InterpolationMode = InterpolationMode.HighQualityBicubic
+                Dim g As Graphics = e.Graphics
+                g.SmoothingMode = SmoothingMode.AntiAlias
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality
+                g.CompositingQuality = CompositingQuality.HighQuality
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic
 
-            Dim surfaceBg As Color = If(target.Parent IsNot Nothing AndAlso target.Parent.BackColor <> Color.Transparent,
-                                        target.Parent.BackColor,
-                                        Color.White)
-            g.Clear(surfaceBg)
+                Dim surfaceBg As Color = If(target.Parent IsNot Nothing AndAlso target.Parent.BackColor <> Color.Transparent,
+                                            target.Parent.BackColor,
+                                            Color.White)
+                g.Clear(surfaceBg)
 
-            Dim currentFill As Color
-            If Not target.Enabled Then
-                currentFill = If(disabledColor <> Color.Empty, disabledColor, Color.FromArgb(180, 185, 182))
-            ElseIf isPressed Then
-                currentFill = downColor
-            ElseIf isHovered Then
-                currentFill = hoverColor
-            Else
-                currentFill = normalColor
-            End If
+                Dim currentFill As Color
+                If Not target.Enabled Then
+                    currentFill = If(disabledColor <> Color.Empty, disabledColor, Color.FromArgb(180, 185, 182))
+                ElseIf isPressed Then
+                    currentFill = downColor
+                ElseIf isHovered Then
+                    currentFill = hoverColor
+                Else
+                    currentFill = normalColor
+                End If
 
-            Dim drawRect As New RectangleF(1.0F, 1.0F, target.ClientSize.Width - 2.0F, target.ClientSize.Height - 2.0F)
-            Dim safeRadius As Single = Math.Min(radius, Math.Min(drawRect.Width, drawRect.Height) / 2.0F)
+                Dim drawRect As New RectangleF(1.0F, 1.0F, target.ClientSize.Width - 2.0F, target.ClientSize.Height - 2.0F)
+                Dim safeRadius As Single = Math.Min(radius, Math.Min(drawRect.Width, drawRect.Height) / 2.0F)
 
-            Using fillPath As GraphicsPath = GetRoundPath(drawRect, safeRadius)
-                Using brush As New SolidBrush(currentFill)
-                    g.FillPath(brush, fillPath)
+                Using fillPath As GraphicsPath = GetRoundPath(drawRect, safeRadius)
+                    Using brush As New SolidBrush(currentFill)
+                        g.FillPath(brush, fillPath)
+                    End Using
                 End Using
-            End Using
 
-            Dim textColor As Color = If(target.Enabled, target.ForeColor, Color.FromArgb(245, 245, 245))
-            TextRenderer.DrawText(
-                g,
-                target.Text,
-                target.Font,
-                target.ClientRectangle,
-                textColor,
-                TextFormatFlags.HorizontalCenter Or TextFormatFlags.VerticalCenter Or TextFormatFlags.SingleLine Or TextFormatFlags.EndEllipsis
-            )
-        End Sub
+                Dim textColor As Color = If(target.Enabled, target.ForeColor, Color.FromArgb(245, 245, 245))
+                TextRenderer.DrawText(
+                    g,
+                    target.Text,
+                    target.Font,
+                    target.ClientRectangle,
+                    textColor,
+                    TextFormatFlags.HorizontalCenter Or TextFormatFlags.VerticalCenter Or TextFormatFlags.SingleLine Or TextFormatFlags.EndEllipsis
+                )
+            End Sub
     End Sub
 
     Private Sub ShowAccountDialog(account As AccountDetails)
         Dim isNew = account Is Nothing
         If isNew Then account = New AccountDetails With {.Role = "Staff", .IsActive = True}
 
-        Dim dialog As New Form With {.Text = If(isNew, "Add Employee", "Edit Employee"), .ClientSize = New Size(760, 760), .StartPosition = FormStartPosition.CenterParent, .FormBorderStyle = FormBorderStyle.None, .MaximizeBox = False, .MinimizeBox = False, .BackColor = Color.FromArgb(246, 248, 249), .Font = New Font("Segoe UI", 9.0F)}
+        Using dialog As New Form With {.Text = If(isNew, "Add Employee", "Edit Employee"), .ClientSize = New Size(760, 760), .StartPosition = FormStartPosition.CenterParent, .FormBorderStyle = FormBorderStyle.None, .MaximizeBox = False, .MinimizeBox = False, .BackColor = Color.FromArgb(246, 248, 249), .Font = New Font("Segoe UI", 9.0F)}
         Dim dialogHeader As New Panel With {.Dock = DockStyle.Top, .Height = 72, .BackColor = Color.White}
         dialogHeader.Controls.Add(New Label With {.Text = If(isNew, "Add Employee", "Edit Employee"), .Font = New Font("Segoe UI", 16.0F, FontStyle.Bold), .ForeColor = Color.FromArgb(22, 99, 63), .AutoSize = True, .Location = New Point(22, 9)})
         dialogHeader.Controls.Add(New Label With {.Text = If(isNew, "Enter personal, employment, and account credentials to register a new employee.", "Update personal, employment, and account details."), .Font = New Font("Segoe UI", 9.0F), .ForeColor = Color.FromArgb(95, 108, 119), .AutoSize = True, .Location = New Point(24, 40)})
@@ -4418,36 +4674,36 @@ Public Class SuperAdmin
         Dim photoPreview As New PictureBox With {.Size = New Size(88, 88), .SizeMode = PictureBoxSizeMode.Normal, .BackColor = Color.White, .BorderStyle = BorderStyle.None, .Margin = New Padding(0, 0, 14, 0)}
 
         Dim uploadPhotoButton As New Button With {
-    .Text = If(currentPhotoBytes IsNot Nothing AndAlso currentPhotoBytes.Length > 0, "Change Photo...", "Upload Photo..."),
-    .Size = New Size(124, 30),
-    .ForeColor = Color.White,
-    .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold),
-    .Cursor = Cursors.Hand
-}
+            .Text = If(currentPhotoBytes IsNot Nothing AndAlso currentPhotoBytes.Length > 0, "Change Photo...", "Upload Photo..."),
+            .Size = New Size(124, 30),
+            .ForeColor = Color.White,
+            .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold),
+            .Cursor = Cursors.Hand
+        }
         ApplySmoothPhotoButtonStyle(
-    uploadPhotoButton,
-    radius:=8.0F,
-    normalColor:=Color.FromArgb(20, 100, 60),
-    hoverColor:=Color.FromArgb(28, 124, 78),
-    downColor:=Color.FromArgb(16, 88, 54)
-)
+            uploadPhotoButton,
+            radius:=8.0F,
+            normalColor:=Color.FromArgb(20, 100, 60),
+            hoverColor:=Color.FromArgb(28, 124, 78),
+            downColor:=Color.FromArgb(16, 88, 54)
+        )
 
         Dim removePhotoButton As New Button With {
-    .Text = "Remove",
-    .Size = New Size(84, 30),
-    .ForeColor = Color.White,
-    .Font = New Font("Segoe UI", 8.5F),
-    .Cursor = Cursors.Hand,
-    .Enabled = (currentPhotoBytes IsNot Nothing AndAlso currentPhotoBytes.Length > 0)
-}
+            .Text = "Remove",
+            .Size = New Size(84, 30),
+            .ForeColor = Color.White,
+            .Font = New Font("Segoe UI", 8.5F),
+            .Cursor = Cursors.Hand,
+            .Enabled = (currentPhotoBytes IsNot Nothing AndAlso currentPhotoBytes.Length > 0)
+        }
         ApplySmoothPhotoButtonStyle(
-    removePhotoButton,
-    radius:=8.0F,
-    normalColor:=Color.FromArgb(202, 58, 58),
-    hoverColor:=Color.FromArgb(181, 45, 45),
-    downColor:=Color.FromArgb(155, 36, 36),
-    disabledColor:=Color.FromArgb(215, 145, 145)
-)
+            removePhotoButton,
+            radius:=8.0F,
+            normalColor:=Color.FromArgb(202, 58, 58),
+            hoverColor:=Color.FromArgb(181, 45, 45),
+            downColor:=Color.FromArgb(155, 36, 36),
+            disabledColor:=Color.FromArgb(215, 145, 145)
+        )
 
         Dim photoStatusLabel As New Label With {
             .Text = If(currentPhotoBytes IsNot Nothing AndAlso currentPhotoBytes.Length > 0, "Circular profile photo active", "JPG, PNG, or BMP (max 5 MB)"),
@@ -4534,7 +4790,16 @@ Public Class SuperAdmin
                                                         confirmPasswordBox.UseSystemPasswordChar = Not showPasswordsBox.Checked
                                                     End Sub
 
-        Dim pinBox = New TextBox With {.Dock = DockStyle.Fill, .UseSystemPasswordChar = True, .MaxLength = 4}
+        Dim pinBox = New TextBox With {
+            .Dock = DockStyle.Fill,
+            .UseSystemPasswordChar = True,
+            .MaxLength = 4,
+            .PlaceholderText = If(isNew, "Optional 4-digit PIN", "Leave blank to keep current PIN")
+        }
+        AddHandler pinBox.KeyPress,
+            Sub(s, ev)
+                If Not Char.IsControl(ev.KeyChar) AndAlso Not Char.IsDigit(ev.KeyChar) Then ev.Handled = True
+            End Sub
         Dim activeBox = New CheckBox With {.Text = "Employee is active", .Checked = account.IsActive, .AutoSize = True}
 
         addDialogSection("PERSONAL INFORMATION", 0)
@@ -4550,130 +4815,132 @@ Public Class SuperAdmin
         addDialogField("Role *", roleBox, 7, 0, 1)
         addDialogField("Hire date *", hireDateBox, 7, 1, 1)
         addDialogField("", activeBox, 8, 0, 2)
+        addDialogSection("LOGIN CREDENTIALS", 9)
+        addDialogField("Username *", usernameBox, 10, 0, 1)
+        addDialogField("Account PIN (4 digits)", pinBox, 10, 1, 1)
         If isNew Then
-            addDialogSection("LOGIN CREDENTIALS", 9)
-            addDialogField("Username *", usernameBox, 10, 0, 1)
-            addDialogField("", showPasswordsBox, 10, 1, 1)
             addDialogField("Password *", passwordBox, 11, 0, 1)
-            addDialogField("Password requirements", passwordRules, 11, 1, 1)
-            addDialogField("Confirm password *", confirmPasswordBox, 12, 0, 1)
+            addDialogField("Confirm password *", confirmPasswordBox, 11, 1, 1)
+            addDialogField("", showPasswordsBox, 12, 0, 1)
+            addDialogField("Password requirements", passwordRules, 12, 1, 1)
         End If
 
         Dim buttons As New FlowLayoutPanel With {.Dock = DockStyle.Bottom, .Height = 62, .FlowDirection = FlowDirection.RightToLeft, .Padding = New Padding(16, 12, 18, 10), .BackColor = Color.White, .WrapContents = False}
 
         Dim cancelButton As New Button With {
-    .Text = "Cancel",
-    .DialogResult = DialogResult.Cancel,
-    .Width = 90,
-    .Height = 34,
-    .ForeColor = Color.FromArgb(65, 75, 85),
-    .Font = New Font("Segoe UI", 9.0F),
-    .Cursor = Cursors.Hand
-}
+            .Text = "Cancel",
+            .DialogResult = DialogResult.Cancel,
+            .Width = 90,
+            .Height = 34,
+            .ForeColor = Color.FromArgb(65, 75, 85),
+            .Font = New Font("Segoe UI", 9.0F),
+            .Cursor = Cursors.Hand
+        }
         ApplySmoothPhotoButtonStyle(
-    cancelButton,
-    radius:=8.0F,
-    normalColor:=Color.FromArgb(238, 241, 244),
-    hoverColor:=Color.FromArgb(226, 231, 235),
-    downColor:=Color.FromArgb(215, 221, 226)
-)
+            cancelButton,
+            radius:=8.0F,
+            normalColor:=Color.FromArgb(238, 241, 244),
+            hoverColor:=Color.FromArgb(226, 231, 235),
+            downColor:=Color.FromArgb(215, 221, 226)
+        )
 
         Dim saveButton As New Button With {
-    .Text = If(isNew, "Save Employee", "Save Changes"),
-    .Width = 128,
-    .Height = 34,
-    .ForeColor = Color.White,
-    .Font = New Font("Segoe UI", 9.0F, FontStyle.Bold),
-    .Cursor = Cursors.Hand
-}
+            .Text = If(isNew, "Save Employee", "Save Changes"),
+            .Width = 128,
+            .Height = 34,
+            .ForeColor = Color.White,
+            .Font = New Font("Segoe UI", 9.0F, FontStyle.Bold),
+            .Cursor = Cursors.Hand
+        }
         ApplySmoothPhotoButtonStyle(
-    saveButton,
-    radius:=8.0F,
-    normalColor:=Color.FromArgb(19, 111, 69),
-    hoverColor:=Color.FromArgb(28, 124, 78),
-    downColor:=Color.FromArgb(16, 88, 54)
-)
+            saveButton,
+            radius:=8.0F,
+            normalColor:=Color.FromArgb(19, 111, 69),
+            hoverColor:=Color.FromArgb(28, 124, 78),
+            downColor:=Color.FromArgb(16, 88, 54)
+        )
         AddHandler saveButton.Click,
-                Sub()
-                    Dim newFirst = firstNameBox.Text.Trim()
-                    Dim newLast = lastNameBox.Text.Trim()
-                    Dim newInitials = initialsBox.Text.Trim()
-                    Dim newUsername = usernameBox.Text.Trim()
-                    Dim newShift = workShiftBox.Text.Trim()
-                    Dim newRole = roleBox.Text
-                    Dim newEmail = emailBox.Text.Trim()
-                    Dim newContact = contactBox.Text.Trim()
-                    Dim newHireDate As DateTime? = If(hireDateBox.Checked, CType(hireDateBox.Value.Date, DateTime?), Nothing)
-                    Dim newBirthDate As DateTime? = If(birthDateBox.Checked, CType(birthDateBox.Value.Date, DateTime?), Nothing)
-                    Dim newPin = pinBox.Text.Trim()
+            Sub()
+                Dim newFirst = firstNameBox.Text.Trim()
+                Dim newLast = lastNameBox.Text.Trim()
+                Dim newInitials = initialsBox.Text.Trim()
+                Dim newUsername = usernameBox.Text.Trim()
+                Dim newShift = workShiftBox.Text.Trim()
+                Dim newRole = roleBox.Text
+                Dim newEmail = emailBox.Text.Trim()
+                Dim newContact = contactBox.Text.Trim()
+                Dim newHireDate As DateTime? = If(hireDateBox.Checked, CType(hireDateBox.Value.Date, DateTime?), Nothing)
+                Dim newBirthDate As DateTime? = If(birthDateBox.Checked, CType(birthDateBox.Value.Date, DateTime?), Nothing)
+                Dim newPin = pinBox.Text.Trim()
 
-                    If String.IsNullOrWhiteSpace(newFirst) OrElse String.IsNullOrWhiteSpace(newLast) OrElse String.IsNullOrWhiteSpace(newUsername) OrElse String.IsNullOrWhiteSpace(newInitials) Then
-                        ThemedMessageBox.Show("Please complete all required (*) fields.", "Employee Management", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                If String.IsNullOrWhiteSpace(newFirst) OrElse String.IsNullOrWhiteSpace(newLast) OrElse String.IsNullOrWhiteSpace(newUsername) OrElse String.IsNullOrWhiteSpace(newInitials) Then
+                    ThemedMessageBox.Show("Please complete all required (*) fields.", "Employee Management", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                    Return
+                End If
+                If newPin.Length > 0 AndAlso (newPin.Length <> 4 OrElse Not newPin.All(AddressOf Char.IsDigit)) Then
+                    ThemedMessageBox.Show("Account PIN must be exactly 4 numeric digits.", "Employee Management", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                    pinBox.Focus()
+                    Return
+                End If
+                If isNew Then
+                    If Not IsPasswordStrong(passwordBox.Text) Then
+                        ThemedMessageBox.Show("Password does not meet all security requirements.", "Employee Management", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        passwordBox.Focus()
                         Return
                     End If
-                    If newPin.Length > 0 AndAlso (newPin.Length <> 4 OrElse Not newPin.All(AddressOf Char.IsDigit)) Then
-                        ThemedMessageBox.Show("Account PIN must be exactly 4 numeric digits.", "Employee Management", MessageBoxButtons.OK, MessageBoxIcon.Warning)
-                        pinBox.Focus()
+                    If passwordBox.Text <> confirmPasswordBox.Text Then
+                        ThemedMessageBox.Show("Passwords do not match.", "Employee Management", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        confirmPasswordBox.Focus()
                         Return
                     End If
-                    If isNew Then
-                        If Not IsPasswordStrong(passwordBox.Text) Then
-                            ThemedMessageBox.Show("Password does not meet all security requirements.", "Employee Management", MessageBoxButtons.OK, MessageBoxIcon.Warning)
-                            passwordBox.Focus()
-                            Return
-                        End If
-                        If passwordBox.Text <> confirmPasswordBox.Text Then
-                            ThemedMessageBox.Show("Passwords do not match.", "Employee Management", MessageBoxButtons.OK, MessageBoxIcon.Warning)
-                            confirmPasswordBox.Focus()
-                            Return
-                        End If
-                    Else
-                        Dim changed = Not String.Equals(If(account.FirstName, ""), newFirst, StringComparison.Ordinal) OrElse
-                                      Not String.Equals(If(account.LastName, ""), newLast, StringComparison.Ordinal) OrElse
-                                      Not String.Equals(If(account.StaffInitials, ""), newInitials, StringComparison.Ordinal) OrElse
-                                      Not String.Equals(If(account.Username, ""), newUsername, StringComparison.Ordinal) OrElse
-                                      Not String.Equals(If(account.WorkShift, ""), newShift, StringComparison.Ordinal) OrElse
-                                      Not String.Equals(If(account.Role, ""), newRole, StringComparison.Ordinal) OrElse
-                                      Not String.Equals(If(account.EmailAddress, ""), newEmail, StringComparison.Ordinal) OrElse
-                                      Not String.Equals(If(account.ContactNumber, ""), newContact, StringComparison.Ordinal) OrElse
-                                      Not Nullable.Equals(account.HireDate, newHireDate) OrElse
-                                      Not Nullable.Equals(account.BirthDate, newBirthDate) OrElse
-                                      account.IsActive <> activeBox.Checked OrElse
-                                      newPin.Length > 0 OrElse
-                                      Not AreByteArraysEqual(account.ProfilePhoto, currentPhotoBytes)
-                        If Not changed Then
-                            ThemedMessageBox.Show("No changes were made to this employee.", "Nothing to Save", MessageBoxButtons.OK, MessageBoxIcon.Information)
-                            Return
-                        End If
+                Else
+                    Dim changed = Not String.Equals(If(account.FirstName, ""), newFirst, StringComparison.Ordinal) OrElse
+                                  Not String.Equals(If(account.LastName, ""), newLast, StringComparison.Ordinal) OrElse
+                                  Not String.Equals(If(account.StaffInitials, ""), newInitials, StringComparison.Ordinal) OrElse
+                                  Not String.Equals(If(account.Username, ""), newUsername, StringComparison.Ordinal) OrElse
+                                  Not String.Equals(If(account.WorkShift, ""), newShift, StringComparison.Ordinal) OrElse
+                                  Not String.Equals(If(account.Role, ""), newRole, StringComparison.Ordinal) OrElse
+                                  Not String.Equals(If(account.EmailAddress, ""), newEmail, StringComparison.Ordinal) OrElse
+                                  Not String.Equals(If(account.ContactNumber, ""), newContact, StringComparison.Ordinal) OrElse
+                                  Not Nullable.Equals(account.HireDate, newHireDate) OrElse
+                                  Not Nullable.Equals(account.BirthDate, newBirthDate) OrElse
+                                  account.IsActive <> activeBox.Checked OrElse
+                                  newPin.Length > 0 OrElse
+                                  Not AreByteArraysEqual(account.ProfilePhoto, currentPhotoBytes)
+                    If Not changed Then
+                        ThemedMessageBox.Show("No changes were made to this employee.", "Nothing to Save", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                        Return
                     End If
+                End If
 
-                    Try
-                        SaveAccount(account.UserId, isNew, newUsername, newFirst & " " & newLast, newFirst, newLast, newInitials, newRole, newShift, newEmail, newContact, DateFromPicker(hireDateBox), DateFromPicker(birthDateBox), newPin, passwordBox.Text, activeBox.Checked, currentPhotoBytes)
-                        dialog.DialogResult = DialogResult.OK
-                        dialog.Close()
-                        LoadAccounts()
-                        RefreshAllHeaderAvatars()
-                    Catch ex As MySqlException When ex.Number = 1062
-                        ThemedMessageBox.Show("That username is already in use. Choose a different username.", "Duplicate Username", MessageBoxButtons.OK, MessageBoxIcon.Warning)
-                    Catch ex As MySqlException
-                        ThemedMessageBox.Show("Could not save the employee. " & ex.Message, "Employee Management", MessageBoxButtons.OK, MessageBoxIcon.Error)
-                    End Try
-                End Sub
+                Try
+                    SaveAccount(account.UserId, isNew, newUsername, newFirst & " " & newLast, newFirst, newLast, newInitials, newRole, newShift, newEmail, newContact, DateFromPicker(hireDateBox), DateFromPicker(birthDateBox), newPin, passwordBox.Text, activeBox.Checked, currentPhotoBytes)
+                    dialog.DialogResult = DialogResult.OK
+                    dialog.Close()
+                    LoadAccounts()
+                    RefreshAllHeaderAvatars()
+                Catch ex As MySqlException When ex.Number = 1062
+                    ThemedMessageBox.Show("That username is already in use. Choose a different username.", "Duplicate Username", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Catch ex As MySqlException
+                    ThemedMessageBox.Show("Could not save the employee. " & ex.Message, "Employee Management", MessageBoxButtons.OK, MessageBoxIcon.Error)
+                End Try
+            End Sub
 
         AddHandler dialog.FormClosed, Sub() photoPreview.Image?.Dispose()
 
         buttons.Controls.Add(saveButton)
-        buttons.Controls.Add(CancelButton)
+        buttons.Controls.Add(cancelButton)
         dialog.AcceptButton = saveButton
-        dialog.CancelButton = CancelButton
+        dialog.CancelButton = cancelButton
         dialog.Controls.Add(fields)
         dialog.Controls.Add(buttons)
         dialog.Controls.Add(dialogHeader)
         ThemedDialogStyler.Apply(dialog)
         AddHandler dialog.Resize, Sub(sender, e) ApplySmoothRegion(dialog, 16)
         ApplySmoothRegion(dialog, 16)
-        dialog.StartPosition = FormStartPosition.CenterParent
-        dialog.ShowDialog(Me)
+            dialog.StartPosition = FormStartPosition.CenterParent
+            dialog.ShowDialog(Me)
+        End Using
     End Sub
 
     Private Sub ResetPassword(userId As Integer)
@@ -4793,7 +5060,6 @@ Public Class SuperAdmin
                         Return
                     End If
 
-                    ' Block saving if the new password matches the existing stored password
                     Dim isSamePassword = False
                     If Not String.IsNullOrWhiteSpace(existingHash) Then
                         Try
@@ -4897,6 +5163,8 @@ Public Class SuperAdmin
 
     Private Sub navDashboard_Click(sender As Object, e As EventArgs)
     End Sub
+
+    ' --- 6. LIVE MULTI-DEVICE SYNCHRONIZATION & CLEANUP ---
     Private Sub InitializeLiveSync()
         If liveSyncTimer IsNot Nothing Then Return
         liveSyncTimer = New System.Windows.Forms.Timer With {.Interval = 4000}
@@ -4904,9 +5172,19 @@ Public Class SuperAdmin
         liveSyncTimer.Start()
     End Sub
 
+    Private Function HasOpenModalDialog() As Boolean
+        For Each openForm As Form In Application.OpenForms
+            If openForm IsNot Nothing AndAlso Not openForm.IsDisposed AndAlso openForm.Modal Then
+                Return True
+            End If
+        Next
+        Return False
+    End Function
+
     Private Async Sub LiveSyncTimer_Tick(sender As Object, e As EventArgs)
         If isSyncPolling OrElse Me.IsDisposed OrElse Not Me.Visible Then Return
-        If Me.OwnedForms.Length > 0 OrElse (Form.ActiveForm IsNot Nothing AndAlso Form.ActiveForm.Modal) Then Return
+        If Not pnlDashboard.Visible AndAlso Not pnlAccounts.Visible Then Return
+        If Me.OwnedForms.Length > 0 OrElse HasOpenModalDialog() Then Return
 
         isSyncPolling = True
         Try
@@ -4939,6 +5217,22 @@ Public Class SuperAdmin
             liveSyncTimer.Stop()
             liveSyncTimer.Dispose()
             liveSyncTimer = Nothing
+        End If
+        If embeddedAdminForm IsNot Nothing AndAlso Not embeddedAdminForm.IsDisposed Then
+            Try
+                embeddedAdminForm.Close()
+                embeddedAdminForm.Dispose()
+            Catch
+            End Try
+            embeddedAdminForm = Nothing
+        End If
+        If embeddedStaffForm IsNot Nothing AndAlso Not embeddedStaffForm.IsDisposed Then
+            Try
+                embeddedStaffForm.Close()
+                embeddedStaffForm.Dispose()
+            Catch
+            End Try
+            embeddedStaffForm = Nothing
         End If
     End Sub
 

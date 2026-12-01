@@ -19,50 +19,174 @@ Public Class Staff
 
     End Sub
 
-    Private Sub MakeButtonRounded(btn As Button, radius As Integer, Optional borderColor As Color = Nothing, Optional borderThickness As Integer = 0)
-        ' Disable default rectangular border so it doesn't clash with rounded corners
+    Private Sub MakeButtonRounded(btn As Button,
+                                  radius As Integer,
+                                  Optional borderColor As Color = Nothing,
+                                  Optional borderThickness As Integer = 0,
+                                  Optional hoverTintColor As Color = Nothing)
+        If btn Is Nothing Then Return
+
+        btn.FlatStyle = FlatStyle.Flat
         btn.FlatAppearance.BorderSize = 0
+        btn.FlatAppearance.MouseOverBackColor = Color.Transparent
+        btn.FlatAppearance.MouseDownBackColor = Color.Transparent
+        btn.UseVisualStyleBackColor = False
 
-        AddHandler btn.Paint, Sub(sender As Object, e As PaintEventArgs)
-                                  Dim g As Graphics = e.Graphics
-                                  g.SmoothingMode = SmoothingMode.AntiAlias
-                                  g.PixelOffsetMode = PixelOffsetMode.HighQuality
+        Try
+            Dim prop = GetType(Control).GetProperty("DoubleBuffered", Reflection.BindingFlags.Instance Or Reflection.BindingFlags.NonPublic)
+            If prop IsNot Nothing Then prop.SetValue(btn, True, Nothing)
+        Catch
+        End Try
 
-                                  Dim rect As New Rectangle(0, 0, btn.Width, btn.Height)
-                                  Using path As GraphicsPath = GetRoundPath(rect, radius),
-                                    penSurface As New Pen(btn.Parent.BackColor, 2)
+        Dim isHovered As Boolean = False
+        Dim isPressed As Boolean = False
 
-                                      btn.Region = New Region(path)
-                                      g.DrawPath(penSurface, path)
+        Dim applyClip As Action =
+            Sub()
+                If btn.Width <= 1 OrElse btn.Height <= 1 Then Return
+                Dim clipRect As New RectangleF(0.5F, 0.5F, btn.Width - 1.0F, btn.Height - 1.0F)
+                Using path As GraphicsPath = GetRoundPath(clipRect, CSng(radius))
+                    Dim previousRegion = btn.Region
+                    btn.Region = New Region(path)
+                    If previousRegion IsNot Nothing Then previousRegion.Dispose()
+                End Using
+            End Sub
 
-                                      ' Draw optional smooth rounded border
-                                      If borderThickness > 0 AndAlso borderColor <> Color.Empty Then
-                                          Dim rectBorder As Rectangle = Rectangle.Inflate(rect, -borderThickness, -borderThickness)
-                                          Using pathBorder As GraphicsPath = GetRoundPath(rectBorder, radius - borderThickness),
-                                            penBorder As New Pen(borderColor, borderThickness)
-                                              g.DrawPath(penBorder, pathBorder)
-                                          End Using
-                                      End If
-                                  End Using
-                              End Sub
+        applyClip()
 
-        ' Redraw properly if the form resizes (important for anchored buttons)
-        AddHandler btn.Resize, Sub(sender As Object, e As EventArgs)
-                                   btn.Invalidate()
-                               End Sub
+        AddHandler btn.HandleCreated,
+            Sub(sender As Object, e As EventArgs)
+                applyClip()
+                btn.Invalidate()
+            End Sub
+
+        AddHandler btn.Resize,
+            Sub(sender As Object, e As EventArgs)
+                applyClip()
+                btn.Invalidate()
+            End Sub
+
+        AddHandler btn.MouseEnter,
+            Sub(sender As Object, e As EventArgs)
+                isHovered = True
+                btn.Invalidate()
+            End Sub
+
+        AddHandler btn.MouseLeave,
+            Sub(sender As Object, e As EventArgs)
+                isHovered = False
+                isPressed = False
+                btn.Invalidate()
+            End Sub
+
+        AddHandler btn.MouseDown,
+            Sub(sender As Object, e As MouseEventArgs)
+                If e.Button = MouseButtons.Left Then
+                    isPressed = True
+                    btn.Invalidate()
+                End If
+            End Sub
+
+        AddHandler btn.MouseUp,
+            Sub(sender As Object, e As MouseEventArgs)
+                isPressed = False
+                btn.Invalidate()
+            End Sub
+
+        AddHandler btn.Paint,
+            Sub(sender As Object, e As PaintEventArgs)
+                Dim target = TryCast(sender, Button)
+                If target Is Nothing OrElse target.ClientSize.Width <= 1 OrElse target.ClientSize.Height <= 1 Then Return
+
+                Dim g As Graphics = e.Graphics
+                g.SmoothingMode = SmoothingMode.AntiAlias
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality
+                g.CompositingQuality = CompositingQuality.HighQuality
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic
+
+                Dim parentBg As Color = If(target.Parent IsNot Nothing AndAlso target.Parent.BackColor <> Color.Transparent,
+                                           target.Parent.BackColor,
+                                           Me.BackColor)
+
+                g.Clear(parentBg)
+
+                Dim drawRect As New RectangleF(1.0F, 1.0F, target.ClientSize.Width - 2.0F, target.ClientSize.Height - 2.0F)
+                Dim effectiveRadius As Single = Math.Min(CSng(radius), Math.Min(drawRect.Width, drawRect.Height) / 2.0F)
+
+                Dim fillColor As Color = target.BackColor
+                If isPressed Then
+                    fillColor = ControlPaint.Dark(fillColor, 0.06F)
+                ElseIf isHovered Then
+                    If hoverTintColor <> Color.Empty Then
+                        fillColor = hoverTintColor
+                    ElseIf fillColor.GetBrightness() > 0.85F Then
+                        fillColor = ControlPaint.Dark(fillColor, 0.03F)
+                    Else
+                        fillColor = ControlPaint.Light(fillColor, 0.08F)
+                    End If
+                End If
+
+                Using fillPath As GraphicsPath = GetRoundPath(drawRect, effectiveRadius)
+                    Using bgBrush As New SolidBrush(fillColor)
+                        g.FillPath(bgBrush, fillPath)
+                    End Using
+
+                    If borderThickness > 0 AndAlso borderColor <> Color.Empty Then
+                        Dim inset As Single = borderThickness
+                        Dim borderRect As New RectangleF(
+                            drawRect.X + inset * 0.5F,
+                            drawRect.Y + inset * 0.5F,
+                            Math.Max(1.0F, drawRect.Width - inset),
+                            Math.Max(1.0F, drawRect.Height - inset)
+                        )
+                        Using pathBorder As GraphicsPath = GetRoundPath(borderRect, Math.Max(1.0F, effectiveRadius - inset * 0.5F)),
+                              penBorder As New Pen(borderColor, borderThickness)
+                            penBorder.Alignment = PenAlignment.Center
+                            g.DrawPath(penBorder, pathBorder)
+                        End Using
+                    End If
+                End Using
+
+                Dim leftPad As Integer = Math.Max(18, target.Padding.Left)
+                Dim rightPad As Integer = Math.Max(10, target.Padding.Right)
+                Dim textRect As New Rectangle(
+                    leftPad,
+                    target.Padding.Top,
+                    Math.Max(10, target.ClientSize.Width - leftPad - rightPad),
+                    Math.Max(10, target.ClientSize.Height - target.Padding.Top - target.Padding.Bottom)
+                )
+
+                TextRenderer.DrawText(
+                    g,
+                    target.Text,
+                    target.Font,
+                    textRect,
+                    target.ForeColor,
+                    TextFormatFlags.VerticalCenter Or TextFormatFlags.Left Or TextFormatFlags.EndEllipsis
+                )
+            End Sub
     End Sub
 
-    Private Function GetRoundPath(rect As Rectangle, radius As Integer) As GraphicsPath
+    Private Function GetRoundPath(rect As RectangleF, radius As Single) As GraphicsPath
         Dim path As New GraphicsPath()
-        Dim curveSize As Single = radius * 2.0F
+        If rect.Width <= 0 OrElse rect.Height <= 0 Then
+            path.AddRectangle(rect)
+            Return path
+        End If
 
+        Dim r As Single = Math.Min(radius, Math.Min(rect.Width, rect.Height) / 2.0F)
+        If r <= 0 Then
+            path.AddRectangle(rect)
+            Return path
+        End If
+
+        Dim d As Single = r * 2.0F
         path.StartFigure()
-        path.AddArc(rect.X, rect.Y, curveSize, curveSize, 180, 90)
-        path.AddArc(rect.Right - curveSize, rect.Y, curveSize, curveSize, 270, 90)
-        path.AddArc(rect.Right - curveSize, rect.Bottom - curveSize, curveSize, curveSize, 0, 90)
-        path.AddArc(rect.X, rect.Bottom - curveSize, curveSize, curveSize, 90, 90)
+        path.AddArc(rect.X, rect.Y, d, d, 180, 90)
+        path.AddArc(rect.Right - d, rect.Y, d, d, 270, 90)
+        path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90)
+        path.AddArc(rect.X, rect.Bottom - d, d, d, 90, 90)
         path.CloseFigure()
-
         Return path
     End Function
 
@@ -144,6 +268,9 @@ Public Class Staff
     Private updatingWholesalePaymentUi As Boolean
     Private tinIdLabel As Label
     Private tinIdTextBox As TextBox
+    Private birInvoiceLabel As Label
+    Private birInvoiceTextBox As TextBox
+
 
     ' Restock View Controls
     Private restockGrid As DataGridView
@@ -2006,6 +2133,30 @@ Public Class Staff
             End Sub
         orderReviewCard.Controls.Add(tinIdLabel)
         orderReviewCard.Controls.Add(tinIdTextBox)
+
+        birInvoiceLabel = New Label With {
+            .Text = "BIR Invoice No.:",
+            .AutoSize = True,
+            .Font = idNumberLabel.Font,
+            .ForeColor = idNumberLabel.ForeColor,
+            .BackColor = Color.Transparent
+        }
+        birInvoiceTextBox = New TextBox With {
+            .Size = idNumberTextBox.Size,
+            .Font = idNumberTextBox.Font,
+            .BorderStyle = idNumberTextBox.BorderStyle,
+            .BackColor = Color.White,
+            .MaxLength = 50,
+            .PlaceholderText = "e.g., 0001 (from BIR booklet)"
+        }
+        AddHandler birInvoiceTextBox.KeyPress,
+            Sub(s, ev)
+                If Not Char.IsControl(ev.KeyChar) AndAlso Not Char.IsLetterOrDigit(ev.KeyChar) AndAlso ev.KeyChar <> "-"c Then
+                    ev.Handled = True
+                End If
+            End Sub
+        orderReviewCard.Controls.Add(birInvoiceLabel)
+        orderReviewCard.Controls.Add(birInvoiceTextBox)
     End Sub
 
     Private Function IsElectronicPaymentSelected() As Boolean
@@ -2103,8 +2254,12 @@ Public Class Staff
                 tinIdLabel.Location = New Point(idNumberLabel.Left, 276)
                 tinIdTextBox.SetBounds(idNumberTextBox.Left, 272, idNumberTextBox.Width, idNumberTextBox.Height)
             End If
-            orderSummaryLabel.Top = 312
-            summaryTop = 340
+            If birInvoiceLabel IsNot Nothing AndAlso birInvoiceTextBox IsNot Nothing Then
+                birInvoiceLabel.Location = New Point(idNumberLabel.Left, 310)
+                birInvoiceTextBox.SetBounds(idNumberTextBox.Left, 306, idNumberTextBox.Width, idNumberTextBox.Height)
+            End If
+            orderSummaryLabel.Top = 346
+            summaryTop = 374
             prescriptionLabel.Visible = False
             prescriptionValueLabel.Visible = False
             rxRecordedLabel.Visible = False
@@ -2114,6 +2269,12 @@ Public Class Staff
             If tinIdLabel IsNot Nothing AndAlso tinIdTextBox IsNot Nothing Then
                 tinIdLabel.Location = New Point(idNumberLabel.Left, idNumberLabel.Top + labelRowGap)
                 tinIdTextBox.SetBounds(idNumberTextBox.Left, idNumberTextBox.Top + inputRowGap, idNumberTextBox.Width, idNumberTextBox.Height)
+            End If
+            If birInvoiceLabel IsNot Nothing AndAlso birInvoiceTextBox IsNot Nothing AndAlso tinIdLabel IsNot Nothing AndAlso tinIdTextBox IsNot Nothing Then
+                birInvoiceLabel.Location = New Point(idNumberLabel.Left, tinIdLabel.Top + labelRowGap)
+                birInvoiceTextBox.SetBounds(idNumberTextBox.Left, tinIdTextBox.Top + inputRowGap, idNumberTextBox.Width, idNumberTextBox.Height)
+                orderSummaryLabel.Top = Math.Max(252, birInvoiceTextBox.Bottom + 16)
+            ElseIf tinIdTextBox IsNot Nothing Then
                 orderSummaryLabel.Top = Math.Max(220, tinIdTextBox.Bottom + 18)
             Else
                 orderSummaryLabel.Top = 220
@@ -2282,6 +2443,7 @@ Public Class Staff
         subtitleLabel.Text = If(isWholesale, "Wholesale Box Price", "Retail Unit Price")
         If products IsNot Nothing Then BindSearchResults(products)
         UpdateTransactionScrollLayout()
+        qtyLabel.Text = If(isWholesale, "Qty (Boxes):", "Quantity:")
     End Sub
 
     Private Sub TransactionView_Resize(sender As Object, e As EventArgs)
@@ -2327,7 +2489,7 @@ Public Class Staff
             .Visible = False
         }
         resultsPanel.Controls.Add(inventoryWarningsLabel)
-        inventoryWarningsLabel.BringToFront()
+        inventoryWarningsLabel.SendToBack()
     End Sub
 
     Private Sub RefreshSelectedProductInventoryWarnings()
@@ -2346,10 +2508,23 @@ Public Class Staff
             Dim saleable = Convert.ToInt32(first("Saleable Quantity"))
             Dim reorderPoint = If(first.IsNull("Reorder Point"), 0, Convert.ToInt32(first("Reorder Point")))
             Dim placement = If(currentProduct.Table.Columns.Contains("Item Placement") AndAlso Not currentProduct.IsNull("Item Placement"), Convert.ToString(currentProduct("Item Placement")), "Unassigned")
+
+            Dim unitName = Convert.ToString(currentProduct("Unit")).Trim()
+            Dim qtyPerBox As Integer = 1
+            Integer.TryParse(Convert.ToString(currentProduct("Qty/Box")), qtyPerBox)
+            qtyPerBox = Math.Max(1, qtyPerBox)
+
+            Dim unitLabel As String = If(saleable = 1 OrElse unitName.Contains("(") OrElse unitName.EndsWith("s", StringComparison.OrdinalIgnoreCase), unitName, unitName & "s")
+            Dim stockDisplay As String = If(
+                isWholesale,
+                (saleable \ qtyPerBox).ToString(CultureInfo.InvariantCulture) & " full box(es) (" & saleable.ToString(CultureInfo.InvariantCulture) & " " & unitLabel & ")",
+                saleable.ToString(CultureInfo.InvariantCulture) & " " & unitLabel
+            )
+
             Dim messages As New List(Of String)()
 
             If saleable <= reorderPoint Then
-                messages.Add("Low Stock Warning: " & medicineName & " (" & placement & ") has only " & saleable.ToString(CultureInfo.InvariantCulture) & " units available for sale.")
+                messages.Add("Low Stock Warning: " & medicineName & " (" & placement & ") has only " & stockDisplay & " available for sale.")
             End If
 
             For Each row As DataRow In summary.Rows
@@ -2358,22 +2533,22 @@ Public Class Staff
                 Dim expiryDate = Convert.ToDateTime(row("Expiry Date"))
                 Dim daysRemaining = Convert.ToInt32(row("Days Remaining"))
                 messages.Add("Near-Expiry Warning: " & medicineName & " has " & quantity.ToString(CultureInfo.InvariantCulture) &
-                             " units expiring on " & expiryDate.ToString("MMM dd, yyyy", CultureInfo.CurrentCulture) &
+                             " " & unitLabel & " expiring on " & expiryDate.ToString("MMM dd, yyyy", CultureInfo.CurrentCulture) &
                              " (Batch " & Convert.ToString(row("Batch Number")) & ", " & daysRemaining.ToString(CultureInfo.InvariantCulture) & " days remaining).")
             Next
 
             Dim expiredQuantity = Convert.ToInt32(first("Expired Quantity"))
             If expiredQuantity > 0 Then
                 messages.Add("Expired Stock Alert: " & medicineName & " has " & expiredQuantity.ToString(CultureInfo.InvariantCulture) &
-                             " expired units. These units are excluded from saleable inventory.")
+                             " expired " & unitLabel & ". These are excluded from saleable inventory.")
             End If
 
             Dim hasNearExpiryStock = summary.AsEnumerable().Any(Function(row) Not row.IsNull("Batch Number") AndAlso
                                                                   Not row.IsNull("Expiry Date") AndAlso
                                                                   Convert.ToInt32(row("Near-Expiry Quantity")) > 0)
             If messages.Count = 0 AndAlso saleable > 0 AndAlso Not hasNearExpiryStock AndAlso expiredQuantity = 0 Then
-                messages.Add("In Stock: " & medicineName & " (" & placement & ") has " & saleable.ToString(CultureInfo.InvariantCulture) &
-                             " eligible units. Stock is not expired or near expiry.")
+                messages.Add("In Stock: " & medicineName & " (" & placement & ") has " & stockDisplay &
+                             " eligible for sale. Stock is not expired or near expiry.")
                 inventoryWarningsLabel.BackColor = Color.FromArgb(232, 245, 233)
                 inventoryWarningsLabel.ForeColor = Color.FromArgb(27, 94, 32)
             Else
@@ -2468,7 +2643,9 @@ Public Class Staff
             })
             If keyword.Length > 0 AndAlso searchable.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) < 0 Then Continue For
 
-            result.Rows.Add(Convert.ToInt32(row("ID")), placement, row("Generic Name").ToString(), row("Brand Name").ToString(), row("Unit").ToString(), row("Dosage").ToString(), type, isRx, price)
+            Dim unitText = row("Unit").ToString()
+            Dim displayForm = If(isWholesale, "Box (" & Convert.ToString(row("Qty/Box")) & " " & unitText & ")", unitText)
+            result.Rows.Add(Convert.ToInt32(row("ID")), placement, row("Generic Name").ToString(), row("Brand Name").ToString(), displayForm, row("Dosage").ToString(), type, isRx, price)
         Next
 
         resultsGrid.DataSource = result
@@ -2701,7 +2878,7 @@ Public Class Staff
                 .BrandName = currentProduct("Brand Name").ToString(),
                 .GenericName = currentProduct("Generic Name").ToString(),
                 .Dosage = currentProduct("Dosage").ToString(),
-                .Unit = currentProduct("Unit").ToString(),
+                .Unit = If(isWholesale, "Box", currentProduct("Unit").ToString()),
                 .Price = price,
                 .Quantity = quantity,
                 .IsRx = isRx
@@ -4794,6 +4971,7 @@ Public Class Staff
         customerTypeCombo.SelectedIndex = 0
         customerNameTextBox.Clear()
         If tinIdTextBox IsNot Nothing Then tinIdTextBox.Clear()
+        If birInvoiceTextBox IsNot Nothing Then birInvoiceTextBox.Clear()
         idNumberTextBox.Clear()
         rxNoTextBox.Clear()
         rxPractitionerTextBox.Clear()
@@ -4871,6 +5049,7 @@ Public Class Staff
             .CustomerName = If(checkoutModeIsWholesale, contactPersonTextBox.Text.Trim(), customerNameTextBox.Text.Trim()),
             .CustomerIdNumber = If(checkoutModeIsWholesale, customerLicenseTextBox.Text.Trim(), idNumberTextBox.Text.Trim()),
             .CustomerTin = If(tinIdTextBox IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(tinIdTextBox.Text), tinIdTextBox.Text.Trim(), Nothing),
+            .BirOrNumber = If(birInvoiceTextBox IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(birInvoiceTextBox.Text), birInvoiceTextBox.Text.Trim(), Nothing),
             .Subtotal = subtotal,
             .DiscountAmount = discount,
             .TotalAmount = totalDue,
@@ -4936,6 +5115,7 @@ Public Class Staff
         customerNameTextBox.Clear()
         idNumberTextBox.Clear()
         If tinIdTextBox IsNot Nothing Then tinIdTextBox.Clear()
+        If birInvoiceTextBox IsNot Nothing Then birInvoiceTextBox.Clear()
     End Sub
 
     Private Sub ShowPaymentSuccessDialog(transactionNumber As Long,
@@ -5118,6 +5298,10 @@ Public Class Staff
             lines.Add("TIN: " & sale.CustomerTin)
         End If
 
+        If Not String.IsNullOrWhiteSpace(sale.BirOrNumber) Then
+            lines.Add("BIR Sales Invoice No.: " & sale.BirOrNumber)
+        End If
+
         lines.Add(New String("-"c, 76))
         lines.Add("ITEMS")
         For Each item In sale.Items
@@ -5130,7 +5314,8 @@ Public Class Staff
                       " = PHP " & item.LineTotal.ToString("N2", CultureInfo.InvariantCulture))
         Next
 
-        If sale.Items.Any(Function(item) item.IsPrescription) Then
+        If Not String.Equals(sale.SaleMode, "Wholesale", StringComparison.OrdinalIgnoreCase) AndAlso
+           sale.Items.Any(Function(item) item.IsPrescription) Then
             lines.Add(New String("-"c, 76))
             lines.Add("PRESCRIPTION INFORMATION")
             lines.Add("Prescription No.: " & If(sale.PrescriptionNumber, String.Empty))
@@ -5149,6 +5334,7 @@ Public Class Staff
         lines.Add("Change: PHP " & sale.ChangeAmount.ToString("N2", CultureInfo.InvariantCulture))
         lines.Add(New String("-"c, 76))
         lines.Add("Thank you for your purchase!")
+        lines.Add("System Transaction Copy - Not an Official BIR Invoice")
         Return lines
     End Function
 
@@ -5595,9 +5781,18 @@ Public Class Staff
         liveSyncTimer.Start()
     End Sub
 
+    Private Function HasOpenModalDialog() As Boolean
+        For Each openForm As Form In Application.OpenForms
+            If openForm IsNot Nothing AndAlso Not openForm.IsDisposed AndAlso openForm.Modal Then
+                Return True
+            End If
+        Next
+        Return False
+    End Function
+
     Private Async Sub LiveSyncTimer_Tick(sender As Object, e As EventArgs)
         If isSyncPolling OrElse Me.IsDisposed OrElse Not Me.Visible Then Return
-        If checkoutView.Visible OrElse Me.OwnedForms.Length > 0 OrElse (Form.ActiveForm IsNot Nothing AndAlso Form.ActiveForm.Modal) Then Return
+        If checkoutView.Visible OrElse Me.OwnedForms.Length > 0 OrElse HasOpenModalDialog() Then Return
 
         isSyncPolling = True
         Try

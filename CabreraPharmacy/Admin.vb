@@ -20,52 +20,153 @@ Public Class Admin
 
     End Sub
 
-    Private Sub MakeButtonRounded(btn As Button, radius As Integer, Optional borderColor As Color = Nothing, Optional borderThickness As Integer = 0)
-        ' Disable default rectangular border so it doesn't clash with rounded corners
+    Private Sub MakeButtonRounded(btn As Button,
+                                  radius As Integer,
+                                  Optional borderColor As Color = Nothing,
+                                  Optional borderThickness As Integer = 0,
+                                  Optional hoverTintColor As Color = Nothing)
+        If btn Is Nothing Then Return
+
+        btn.FlatStyle = FlatStyle.Flat
         btn.FlatAppearance.BorderSize = 0
+        btn.FlatAppearance.MouseOverBackColor = Color.Transparent
+        btn.FlatAppearance.MouseDownBackColor = Color.Transparent
+        btn.UseVisualStyleBackColor = False
 
-        AddHandler btn.Paint, Sub(sender As Object, e As PaintEventArgs)
-                                  Dim g As Graphics = e.Graphics
-                                  g.SmoothingMode = SmoothingMode.AntiAlias
-                                  g.PixelOffsetMode = PixelOffsetMode.HighQuality
+        Try
+            Dim prop = GetType(Control).GetProperty("DoubleBuffered", Reflection.BindingFlags.Instance Or Reflection.BindingFlags.NonPublic)
+            If prop IsNot Nothing Then prop.SetValue(btn, True, Nothing)
+        Catch
+        End Try
 
-                                  Dim rect As New Rectangle(0, 0, btn.Width, btn.Height)
-                                  Using path As GraphicsPath = GetRoundPath(rect, radius),
-                                    penSurface As New Pen(btn.Parent.BackColor, 2)
+        Dim isHovered As Boolean = False
+        Dim isPressed As Boolean = False
 
-                                      btn.Region = New Region(path)
-                                      g.DrawPath(penSurface, path)
+        Dim applyClip As Action =
+            Sub()
+                If btn.Width <= 1 OrElse btn.Height <= 1 Then Return
+                Dim clipRect As New RectangleF(0.5F, 0.5F, btn.Width - 1.0F, btn.Height - 1.0F)
+                Using path As GraphicsPath = GetRoundPath(clipRect, CSng(radius))
+                    Dim previousRegion = btn.Region
+                    btn.Region = New Region(path)
+                    If previousRegion IsNot Nothing Then previousRegion.Dispose()
+                End Using
+            End Sub
 
-                                      ' Draw optional smooth rounded border
-                                      If borderThickness > 0 AndAlso borderColor <> Color.Empty Then
-                                          Dim rectBorder As Rectangle = Rectangle.Inflate(rect, -borderThickness, -borderThickness)
-                                          Using pathBorder As GraphicsPath = GetRoundPath(rectBorder, radius - borderThickness),
-                                            penBorder As New Pen(borderColor, borderThickness)
-                                              g.DrawPath(penBorder, pathBorder)
-                                          End Using
-                                      End If
-                                  End Using
-                              End Sub
+        applyClip()
 
-        ' Redraw properly if the form resizes (important for anchored buttons)
-        AddHandler btn.Resize, Sub(sender As Object, e As EventArgs)
-                                   btn.Invalidate()
-                               End Sub
+        AddHandler btn.HandleCreated,
+            Sub(sender As Object, e As EventArgs)
+                applyClip()
+                btn.Invalidate()
+            End Sub
+
+        AddHandler btn.Resize,
+            Sub(sender As Object, e As EventArgs)
+                applyClip()
+                btn.Invalidate()
+            End Sub
+
+        AddHandler btn.MouseEnter,
+            Sub(sender As Object, e As EventArgs)
+                isHovered = True
+                btn.Invalidate()
+            End Sub
+
+        AddHandler btn.MouseLeave,
+            Sub(sender As Object, e As EventArgs)
+                isHovered = False
+                isPressed = False
+                btn.Invalidate()
+            End Sub
+
+        AddHandler btn.MouseDown,
+            Sub(sender As Object, e As MouseEventArgs)
+                If e.Button = MouseButtons.Left Then
+                    isPressed = True
+                    btn.Invalidate()
+                End If
+            End Sub
+
+        AddHandler btn.MouseUp,
+            Sub(sender As Object, e As MouseEventArgs)
+                isPressed = False
+                btn.Invalidate()
+            End Sub
+
+        AddHandler btn.Paint,
+            Sub(sender As Object, e As PaintEventArgs)
+                Dim target = TryCast(sender, Button)
+                If target Is Nothing OrElse target.ClientSize.Width <= 1 OrElse target.ClientSize.Height <= 1 Then Return
+
+                Dim g As Graphics = e.Graphics
+                g.SmoothingMode = SmoothingMode.AntiAlias
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality
+                g.CompositingQuality = CompositingQuality.HighQuality
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic
+
+                Dim parentBg As Color = If(target.Parent IsNot Nothing AndAlso target.Parent.BackColor <> Color.Transparent,
+                                           target.Parent.BackColor,
+                                           Me.BackColor)
+
+                g.Clear(parentBg)
+
+                Dim drawRect As New RectangleF(1.0F, 1.0F, target.ClientSize.Width - 2.0F, target.ClientSize.Height - 2.0F)
+                Dim effectiveRadius As Single = Math.Min(CSng(radius), Math.Min(drawRect.Width, drawRect.Height) / 2.0F)
+
+                Dim fillColor As Color = target.BackColor
+                If isPressed Then
+                    fillColor = ControlPaint.Dark(fillColor, 0.06F)
+                ElseIf isHovered Then
+                    If hoverTintColor <> Color.Empty Then
+                        fillColor = hoverTintColor
+                    ElseIf fillColor.GetBrightness() > 0.85F Then
+                        fillColor = ControlPaint.Dark(fillColor, 0.03F)
+                    Else
+                        fillColor = ControlPaint.Light(fillColor, 0.08F)
+                    End If
+                End If
+
+                Using fillPath As GraphicsPath = GetRoundPath(drawRect, effectiveRadius)
+                    Using bgBrush As New SolidBrush(fillColor)
+                        g.FillPath(bgBrush, fillPath)
+                    End Using
+
+                    If borderThickness > 0 AndAlso borderColor <> Color.Empty Then
+                        Dim inset As Single = borderThickness
+                        Dim borderRect As New RectangleF(
+                            drawRect.X + inset * 0.5F,
+                            drawRect.Y + inset * 0.5F,
+                            Math.Max(1.0F, drawRect.Width - inset),
+                            Math.Max(1.0F, drawRect.Height - inset)
+                        )
+                        Using pathBorder As GraphicsPath = GetRoundPath(borderRect, Math.Max(1.0F, effectiveRadius - inset * 0.5F)),
+                              penBorder As New Pen(borderColor, borderThickness)
+                            penBorder.Alignment = PenAlignment.Center
+                            g.DrawPath(penBorder, pathBorder)
+                        End Using
+                    End If
+                End Using
+
+                Dim leftPad As Integer = Math.Max(18, target.Padding.Left)
+                Dim rightPad As Integer = Math.Max(10, target.Padding.Right)
+                Dim textRect As New Rectangle(
+                    leftPad,
+                    target.Padding.Top,
+                    Math.Max(10, target.ClientSize.Width - leftPad - rightPad),
+                    Math.Max(10, target.ClientSize.Height - target.Padding.Top - target.Padding.Bottom)
+                )
+
+                TextRenderer.DrawText(
+                    g,
+                    target.Text,
+                    target.Font,
+                    textRect,
+                    target.ForeColor,
+                    TextFormatFlags.VerticalCenter Or TextFormatFlags.Left Or TextFormatFlags.EndEllipsis
+                )
+            End Sub
     End Sub
-
-    Private Function GetRoundPath(rect As Rectangle, radius As Integer) As GraphicsPath
-        Dim path As New GraphicsPath()
-        Dim curveSize As Single = radius * 2.0F
-
-        path.StartFigure()
-        path.AddArc(rect.X, rect.Y, curveSize, curveSize, 180, 90)
-        path.AddArc(rect.Right - curveSize, rect.Y, curveSize, curveSize, 270, 90)
-        path.AddArc(rect.Right - curveSize, rect.Bottom - curveSize, curveSize, curveSize, 0, 90)
-        path.AddArc(rect.X, rect.Bottom - curveSize, curveSize, curveSize, 90, 90)
-        path.CloseFigure()
-
-        Return path
-    End Function
 
     'HANGGANG DITO
 
@@ -2059,7 +2160,10 @@ Public Class Admin
                 Dim content As New Panel With {.Dock = DockStyle.Fill, .AutoScroll = True, .BackColor = Color.White, .Padding = New Padding(22)}
                 Dim isWholesaleReceipt = String.Equals(DbText(sale, "sale_mode"), "Wholesale", StringComparison.OrdinalIgnoreCase)
                 Dim isEPaymentReceipt = String.Equals(DbText(sale, "payment_method"), "E-payment", StringComparison.OrdinalIgnoreCase)
-                Dim customerPanel As New Panel With {.Location = New Point(20, 12), .Size = New Size(646, If(isWholesaleReceipt, 340, If(isEPaymentReceipt, 286, 224))), .BorderStyle = BorderStyle.FixedSingle, .BackColor = Color.White}
+                Dim customerTin = DbText(sale, "customer_tin")
+                Dim hasTin = Not String.IsNullOrWhiteSpace(customerTin)
+                Dim customerPanelHeight = If(isWholesaleReceipt, 340, If(isEPaymentReceipt, 286, 224)) + If(hasTin, 54, 0)
+                Dim customerPanel As New Panel With {.Location = New Point(20, 12), .Size = New Size(646, customerPanelHeight), .BorderStyle = BorderStyle.FixedSingle, .BackColor = Color.White}
                 customerPanel.Controls.Add(New Label With {.Text = "SALE INFORMATION", .AutoSize = True, .Font = New Font("Segoe UI", 10.0F, FontStyle.Bold), .ForeColor = darkGreen, .Location = New Point(16, 13)})
                 AddReceiptDetailField(customerPanel, "Sale Type", DbText(sale, "sale_mode"), 16, 48)
                 If isWholesaleReceipt Then
@@ -2073,6 +2177,7 @@ Public Class Admin
                     Dim paymentDescription = If(String.Equals(DbText(sale, "payment_method"), "E-payment", StringComparison.OrdinalIgnoreCase), "E-payment · " & DbText(sale, "payment_provider"), If(String.IsNullOrWhiteSpace(DbText(sale, "payment_method")), "Cash", DbText(sale, "payment_method")))
                     AddReceiptDetailField(customerPanel, "Mode of Payment", paymentDescription, 16, 264)
                     AddReceiptDetailField(customerPanel, "Cashier Initials", ReceiptStaffInitials(DbText(sale, "cashier_initials")), 326, 264)
+                    If hasTin Then AddReceiptDetailField(customerPanel, "TIN ID", customerTin, 16, 318)
                 Else
                     AddReceiptDetailField(customerPanel, "Customer Type", DbText(sale, "customer_type"), 326, 48)
                     AddReceiptDetailField(customerPanel, "Customer", If(String.IsNullOrWhiteSpace(DbText(sale, "customer_name")), "Walk-in", DbText(sale, "customer_name")), 16, 102)
@@ -2086,9 +2191,10 @@ Public Class Admin
                         AddReceiptDetailField(customerPanel, "Account Name", DbText(sale, "payment_account_name"), 16, 214)
                         AddReceiptDetailField(customerPanel, "Reference No.", DbText(sale, "payment_reference_number"), 326, 214)
                     End If
+                    If hasTin Then AddReceiptDetailField(customerPanel, "TIN ID", customerTin, 16, If(isEPaymentReceipt, 268, 214))
                 End If
 
-                Dim itemHeadingTop = If(isWholesaleReceipt, 368, If(isEPaymentReceipt, 314, 252))
+                Dim itemHeadingTop = customerPanel.Bottom + 16
                 Dim itemHeading As New Label With {.Text = "ITEMS", .AutoSize = True, .Font = New Font("Segoe UI", 10.0F, FontStyle.Bold), .ForeColor = darkGreen, .Location = New Point(22, itemHeadingTop)}
                 Dim itemsContainer As New Panel With {
                     .Location = New Point(20, itemHeadingTop + 30),
@@ -2280,6 +2386,9 @@ Public Class Admin
                 If Not String.IsNullOrWhiteSpace(DbText(sale, "payment_reference_number")) Then lines.Add("Payment Reference No.: " & DbText(sale, "payment_reference_number"))
             End If
         End If
+        If Not String.IsNullOrWhiteSpace(DbText(sale, "customer_tin")) Then
+            lines.Add("TIN: " & DbText(sale, "customer_tin"))
+        End If
         lines.Add(New String("-"c, 76))
         lines.Add("ITEMS")
         For Each row As DataRow In details.Rows
@@ -2292,7 +2401,8 @@ Public Class Admin
                       " x PHP " & Convert.ToDecimal(row("unit_price")).ToString("N2", CultureInfo.InvariantCulture) &
                       " = PHP " & Convert.ToDecimal(row("line_total")).ToString("N2", CultureInfo.InvariantCulture))
         Next
-        If details.AsEnumerable().Any(Function(row) Not row.IsNull("is_prescription") AndAlso Convert.ToBoolean(row("is_prescription"))) Then
+        If Not String.Equals(DbText(sale, "sale_mode"), "Wholesale", StringComparison.OrdinalIgnoreCase) AndAlso
+           details.AsEnumerable().Any(Function(row) Not row.IsNull("is_prescription") AndAlso Convert.ToBoolean(row("is_prescription"))) Then
             lines.Add(New String("-"c, 76))
             lines.Add("PRESCRIPTION INFORMATION")
             lines.Add("Prescription No.: " & DbText(sale, "prescription_no"))
@@ -4261,38 +4371,38 @@ Public Class Admin
                         Return
                     End If
 
-                If Not ConfirmPriceChange(prompt,
+                    If Not ConfirmPriceChange(prompt,
                                           Convert.ToString(product("Brand Name")),
                                           Convert.ToString(product("Unit")),
                                           originalRetail, retailPrice,
                                           originalWholesale, wholesalePrice) Then Return
 
-                Try
-                    Using connection = GetConnection()
-                        connection.Open()
-                        Const query As String = "UPDATE product SET retail_price = @retail, wholesale_price_per_box = @wholesale WHERE product_ID = @id"
-                        Using command As New MySqlCommand(query, connection)
-                            command.Parameters.AddWithValue("@retail", retailPrice)
-                            command.Parameters.AddWithValue("@wholesale", wholesalePrice)
-                            command.Parameters.AddWithValue("@id", Convert.ToInt32(product("ID")))
-                            command.ExecuteNonQuery()
-                        End Using
+                    Try
+                        Using connection = GetConnection()
+                            connection.Open()
+                            Const query As String = "UPDATE product SET retail_price = @retail, wholesale_price_per_box = @wholesale WHERE product_ID = @id"
+                            Using command As New MySqlCommand(query, connection)
+                                command.Parameters.AddWithValue("@retail", retailPrice)
+                                command.Parameters.AddWithValue("@wholesale", wholesalePrice)
+                                command.Parameters.AddWithValue("@id", Convert.ToInt32(product("ID")))
+                                command.ExecuteNonQuery()
+                            End Using
 
-                        Const verifyQuery As String = "SELECT retail_price, wholesale_price_per_box FROM product WHERE product_ID = @id"
-                        Using verifyCommand As New MySqlCommand(verifyQuery, connection)
-                            verifyCommand.Parameters.AddWithValue("@id", Convert.ToInt32(product("ID")))
-                            Using reader = verifyCommand.ExecuteReader()
-                                If Not reader.Read() Then Throw New InvalidOperationException("The product was not found in the connected database.")
-                                Dim savedRetail = reader.GetDecimal("retail_price")
-                                Dim savedWholesale = reader.GetDecimal("wholesale_price_per_box")
-                                If savedRetail <> retailPrice OrElse savedWholesale <> wholesalePrice Then
-                                    Throw New InvalidOperationException("The database values did not match the prices you entered.")
-                                End If
-                                retailPrice = savedRetail
-                                wholesalePrice = savedWholesale
+                            Const verifyQuery As String = "SELECT retail_price, wholesale_price_per_box FROM product WHERE product_ID = @id"
+                            Using verifyCommand As New MySqlCommand(verifyQuery, connection)
+                                verifyCommand.Parameters.AddWithValue("@id", Convert.ToInt32(product("ID")))
+                                Using reader = verifyCommand.ExecuteReader()
+                                    If Not reader.Read() Then Throw New InvalidOperationException("The product was not found in the connected database.")
+                                    Dim savedRetail = reader.GetDecimal("retail_price")
+                                    Dim savedWholesale = reader.GetDecimal("wholesale_price_per_box")
+                                    If savedRetail <> retailPrice OrElse savedWholesale <> wholesalePrice Then
+                                        Throw New InvalidOperationException("The database values did not match the prices you entered.")
+                                    End If
+                                    retailPrice = savedRetail
+                                    wholesalePrice = savedWholesale
+                                End Using
                             End Using
                         End Using
-                    End Using
                         product("Retail Price") = retailPrice
                         product("Wholesale Price") = wholesalePrice
                         prompt.DialogResult = DialogResult.OK
@@ -5027,10 +5137,14 @@ Public Class Admin
                                               numAmount.Focus()
                                               Return
                                           End If
-                                          Dim repo As New SalesRepository()
-                                          repo.AddExpense(cboCategory.Text, txtDesc.Text.Trim(), numAmount.Value, dtpExpenseDate.Value.Date)
-                                          modal.DialogResult = DialogResult.OK
-                                          modal.Close()
+                                          Try
+                                              Dim repo As New SalesRepository()
+                                              repo.AddExpense(cboCategory.Text, txtDesc.Text.Trim(), numAmount.Value, dtpExpenseDate.Value.Date)
+                                              modal.DialogResult = DialogResult.OK
+                                              modal.Close()
+                                          Catch ex As Exception
+                                              ThemedMessageBox.Show("Could not save expense: " & ex.Message, "Expense Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+                                          End Try
                                       End Sub
 
             modal.Controls.Add(body)
@@ -5720,22 +5834,29 @@ Public Class Admin
                         ThemedMessageBox.Show("Please complete all required (*) fields.", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                         Return
                     End If
-                    pm.AddProduct(
-                        Convert.ToInt32(cboCategory.SelectedValue),
-                        Convert.ToInt32(cboSupplier.SelectedValue),
-                        txtBrand.Text.Trim(),
-                        txtGeneric.Text.Trim(),
-                        txtCpr.Text.Trim(),
-                        CInt(numQtyBox.Value),
-                        CInt(numReorder.Value),
-                        numRetail.Value,
-                        numWholesale.Value,
-                        txtDosage.Text.Trim(),
-                        txtUnit.Text.Trim(),
-                        txtMfg.Text.Trim(),
-                        txtPlacement.Text.Trim())
-                    modal.DialogResult = DialogResult.OK
-                    modal.Close()
+                    Try
+                        pm.AddProduct(
+                            Convert.ToInt32(cboCategory.SelectedValue),
+                            Convert.ToInt32(cboSupplier.SelectedValue),
+                            txtBrand.Text.Trim(),
+                            txtGeneric.Text.Trim(),
+                            txtCpr.Text.Trim(),
+                            CInt(numQtyBox.Value),
+                            CInt(numReorder.Value),
+                            numRetail.Value,
+                            numWholesale.Value,
+                            txtDosage.Text.Trim(),
+                            txtUnit.Text.Trim(),
+                            txtMfg.Text.Trim(),
+                            txtPlacement.Text.Trim())
+                        modal.DialogResult = DialogResult.OK
+                        modal.Close()
+                    Catch ex As MySqlException When ex.Number = 1062
+                        ThemedMessageBox.Show("A product with that CPR number already exists.", "Duplicate CPR Number", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        txtCpr.Focus()
+                    Catch ex As Exception
+                        ThemedMessageBox.Show("Could not save product: " & ex.Message, "Add Product", MessageBoxButtons.OK, MessageBoxIcon.Error)
+                    End Try
                 End Sub
 
             modal.Controls.Add(scrollHost)
@@ -5759,9 +5880,18 @@ Public Class Admin
         liveSyncTimer.Start()
     End Sub
 
+    Private Function HasOpenModalDialog() As Boolean
+        For Each openForm As Form In Application.OpenForms
+            If openForm IsNot Nothing AndAlso Not openForm.IsDisposed AndAlso openForm.Modal Then
+                Return True
+            End If
+        Next
+        Return False
+    End Function
+
     Private Async Sub LiveSyncTimer_Tick(sender As Object, e As EventArgs)
         If isSyncPolling OrElse Me.IsDisposed OrElse Not Me.Visible Then Return
-        If Me.OwnedForms.Length > 0 OrElse (Form.ActiveForm IsNot Nothing AndAlso Form.ActiveForm.Modal) Then Return
+        If Me.OwnedForms.Length > 0 OrElse HasOpenModalDialog() Then Return
 
         isSyncPolling = True
         Try
