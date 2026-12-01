@@ -54,21 +54,23 @@ Public Class SalesRepository
     Private Shared customerTinColumnEnsured As Boolean = False
     Private Shared birOrColumnEnsured As Boolean = False
 
+    Public Shared Sub ResetSchemaCache()
+        customerTinColumnEnsured = False
+        birOrColumnEnsured = False
+    End Sub
+
     Private Shared Sub EnsureCustomerTinColumn(connection As MySqlConnection)
         If customerTinColumnEnsured Then Return
         Try
-            Using cmd As New MySqlCommand("ALTER TABLE pharmacy_sales ADD COLUMN IF NOT EXISTS customer_tin VARCHAR(30) DEFAULT NULL AFTER customer_id_number;", connection)
+            If ColumnExists(connection, "pharmacy_sales", "customer_tin") Then
+                customerTinColumnEnsured = True
+                Return
+            End If
+            Using cmd As New MySqlCommand("ALTER TABLE pharmacy_sales ADD COLUMN customer_tin VARCHAR(30) DEFAULT NULL AFTER customer_id_number;", connection)
                 cmd.ExecuteNonQuery()
             End Using
             customerTinColumnEnsured = True
         Catch
-            Try
-                Using cmd As New MySqlCommand("ALTER TABLE pharmacy_sales ADD COLUMN customer_tin VARCHAR(30) DEFAULT NULL AFTER customer_id_number;", connection)
-                    cmd.ExecuteNonQuery()
-                End Using
-            Catch
-                ' Column already exists
-            End Try
             customerTinColumnEnsured = True
         End Try
     End Sub
@@ -76,18 +78,15 @@ Public Class SalesRepository
     Private Shared Sub EnsureBirOrNumberColumn(connection As MySqlConnection)
         If birOrColumnEnsured Then Return
         Try
-            Using cmd As New MySqlCommand("ALTER TABLE pharmacy_sales ADD COLUMN IF NOT EXISTS bir_or_number VARCHAR(50) DEFAULT NULL AFTER wholesale_client_id;", connection)
+            If ColumnExists(connection, "pharmacy_sales", "bir_or_number") Then
+                birOrColumnEnsured = True
+                Return
+            End If
+            Using cmd As New MySqlCommand("ALTER TABLE pharmacy_sales ADD COLUMN bir_or_number VARCHAR(50) DEFAULT NULL AFTER wholesale_client_id;", connection)
                 cmd.ExecuteNonQuery()
             End Using
             birOrColumnEnsured = True
         Catch
-            Try
-                Using cmd As New MySqlCommand("ALTER TABLE pharmacy_sales ADD COLUMN bir_or_number VARCHAR(50) DEFAULT NULL AFTER wholesale_client_id;", connection)
-                    cmd.ExecuteNonQuery()
-                End Using
-            Catch
-                ' Column already exists
-            End Try
             birOrColumnEnsured = True
         End Try
     End Sub
@@ -97,6 +96,10 @@ Public Class SalesRepository
         If CurrentUserID <= 0 Then Throw New InvalidOperationException("There is no signed-in cashier for this transaction.")
         If sale.Items Is Nothing OrElse sale.Items.Count = 0 Then Throw New InvalidOperationException("A transaction must contain at least one item.")
 
+        Return ExecuteWithRetry(Function() SaveSaleCore(sale))
+    End Function
+
+    Private Function SaveSaleCore(sale As SaleRecord) As Long
         Using connection = GetConnection()
             connection.Open()
             EnsureCustomerTinColumn(connection)
@@ -107,6 +110,11 @@ Public Class SalesRepository
                     If Not allocationTrackingEnabled Then
                         Throw New InvalidOperationException("Batch allocation controls are missing or incomplete. Sales are unavailable until V001 is verified and applied by an authorized administrator.")
                     End If
+
+                    ' Acquire product row locks in deterministic ascending ProductId order to prevent
+                    ' InnoDB deadlocks when multiple POS devices check out overlapping items simultaneously.
+                    LockProductsInOrder(connection, dbTransaction, sale.Items.Select(Function(i) i.ProductId))
+
                     Const insertSale = "INSERT INTO pharmacy_sales (sale_mode, cashier_user_id, customer_type, customer_name, customer_id_number, customer_tin, subtotal, discount_amount, total_amount, amount_received, change_amount, prescription_no, prescribing_practioner, prc_liscense, prescription_date, purchase_order_no, purchase_order_date, payment_method, payment_provider, payment_account_name, payment_reference_number, wholesale_client_id, bir_or_number) " &
                                        "VALUES (@saleMode, @cashierId, @customerType, @customerName, @customerId, @customerTin, @subtotal, @discount, @total, @cash, @change, @rxNumber, @prescriber, @prescriberLicense, @rxDate, @poNumber, @poDate, @paymentMethod, @paymentProvider, @paymentAccountName, @paymentReference, @wholesaleClientId, @birOrNumber)"
                     Dim saleId As Long
@@ -187,6 +195,25 @@ Public Class SalesRepository
             End Using
         End Using
     End Function
+
+    Private Shared Sub LockProductsInOrder(connection As MySqlConnection,
+                                           transaction As MySqlTransaction,
+                                           productIds As IEnumerable(Of Integer))
+        Dim orderedIds = productIds.Distinct().OrderBy(Function(id) id).ToList()
+        If orderedIds.Count = 0 Then Return
+
+        Dim paramNames = orderedIds.Select(Function(id, idx) "@lockProd" & idx.ToString()).ToArray()
+        Dim query = "SELECT product_ID FROM product WHERE product_ID IN (" & String.Join(", ", paramNames) & ") ORDER BY product_ID FOR UPDATE"
+        Using command As New MySqlCommand(query, connection, transaction)
+            For i As Integer = 0 To orderedIds.Count - 1
+                command.Parameters.AddWithValue(paramNames(i), orderedIds(i))
+            Next
+            Using reader = command.ExecuteReader()
+                While reader.Read()
+                End While
+            End Using
+        End Using
+    End Sub
 
     Private Shared Function GetQuantityPerBox(connection As MySqlConnection, transaction As MySqlTransaction, productId As Integer) As Integer
         Const query = "SELECT quantity_per_box FROM product WHERE product_ID = @productId FOR UPDATE"
@@ -709,36 +736,8 @@ Public Class SalesRepository
     End Function
 
     Public Function GetSyncSignature() As String
-        Try
-            Using conn = GetConnection()
-                conn.Open()
-
-                Dim quarantineSql As String = "0"
-                Dim actionSql As String = "0"
-                If BatchControlRepository.IsMigrationApplied(conn, Nothing) Then
-                    quarantineSql = "COALESCE((SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(quantity), 0)) FROM inventory_batch_quarantines WHERE status = 'Active'), '0:0')"
-                    actionSql = "COALESCE((SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(quantity), 0)) FROM inventory_batch_actions WHERE status = 'Pending'), '0:0')"
-                End If
-
-                Dim sql = "SELECT CONCAT_WS('|', " &
-                          "(SELECT COALESCE(MAX(sale_id), 0) FROM pharmacy_sales), " &
-                          "(SELECT COALESCE(SUM(quantity_remaining), 0) FROM inventory_batch), " &
-                          "(SELECT COALESCE(MAX(batch_id), 0) FROM inventory_batch), " &
-                          "(SELECT COALESCE(MAX(expense_id), 0) FROM pharmacy_expenses), " &
-                          "(SELECT COUNT(*) FROM product), " &
-                          "(SELECT COALESCE(SUM(retail_price + wholesale_price_per_box + is_active), 0) FROM product), " &
-                          "(SELECT COALESCE(SUM(CRC32(COALESCE(item_placement, ''))), 0) FROM product), " &
-                          "(" & quarantineSql & "), " &
-                          "(" & actionSql & "), " &
-                          "(SELECT COUNT(*) FROM users WHERE is_active = 1))"
-
-                Using cmd As New MySqlCommand(sql, conn)
-                    Return Convert.ToString(cmd.ExecuteScalar())
-                End Using
-            End Using
-        Catch
-            Return String.Empty
-        End Try
+        Dim snapshot = LiveSyncService.FetchSnapshot(CurrentUserID)
+        Return If(snapshot.Success, snapshot.CombinedSignature, String.Empty)
     End Function
 
 End Class

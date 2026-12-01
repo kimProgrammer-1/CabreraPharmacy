@@ -289,9 +289,13 @@ Public Class Staff
     Private restockExpiryDatePicker As DateTimePicker
     Private restockSupplierCombo As ComboBox
     Private restockSubmitButton As Button
+    <System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)>
+    Public Property IsEmbeddedInSuperAdmin As Boolean = False
     Private liveSyncTimer As System.Windows.Forms.Timer
-    Private lastSyncSignature As String = String.Empty
+    Private lastSyncSnapshot As SyncSnapshot
     Private isSyncPolling As Boolean = False
+    Private liveSyncConnected As Boolean = True
+    Private liveSyncBadge As Label
 
     Private Sub Staff_Load(sender As Object, e As EventArgs) Handles MyBase.Load
         Me.WindowState = FormWindowState.Maximized
@@ -363,9 +367,11 @@ Public Class Staff
             Using conn = GetConnection()
                 conn.Open()
                 Try
-                    Using ensureCmd As New MySqlCommand("ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_photo LONGBLOB DEFAULT NULL;", conn)
-                        ensureCmd.ExecuteNonQuery()
-                    End Using
+                    If Not ColumnExists(conn, "users", "profile_photo") Then
+                        Using ensureCmd As New MySqlCommand("ALTER TABLE users ADD COLUMN profile_photo LONGBLOB DEFAULT NULL;", conn)
+                            ensureCmd.ExecuteNonQuery()
+                        End Using
+                    End If
                 Catch
                 End Try
                 Const sql = "SELECT staff_initials, profile_photo FROM users WHERE user_id = @id OR full_name = @fullName LIMIT 1"
@@ -5083,7 +5089,11 @@ Public Class Staff
         Try
             saleId = New SalesRepository().SaveSale(sale)
         Catch ex As Exception
-            Dim insufficientStock = ex.Message.StartsWith("Insufficient Saleable Stock:", StringComparison.OrdinalIgnoreCase)
+            Dim insufficientStock = ex.Message.StartsWith("Insufficient Saleable Stock:", StringComparison.OrdinalIgnoreCase) OrElse
+                                    ex.Message.IndexOf("Stock changed during checkout", StringComparison.OrdinalIgnoreCase) >= 0
+            If insufficientStock Then
+                RefreshProductsPreservingSelection()
+            End If
             ThemedMessageBox.Show("The transaction was not saved, so the cart is still available. " & ex.Message,
                             If(insufficientStock, "Insufficient Saleable Stock", "Checkout failed"),
                             MessageBoxButtons.OK,
@@ -5775,51 +5785,210 @@ Public Class Staff
     End Sub
 
     Private Sub InitializeLiveSync()
+        If headerPanel IsNot Nothing AndAlso liveSyncBadge Is Nothing Then
+            liveSyncBadge = LiveSyncService.CreateStatusBadge(headerPanel)
+            LiveSyncService.UpdateStatusBadge(liveSyncBadge, True)
+            AddHandler headerPanel.Resize, Sub(s, ev) PositionLiveSyncBadge()
+            PositionLiveSyncBadge()
+        End If
+
+        ' When embedded inside SuperAdmin, SuperAdmin drives live sync centrally to avoid duplicate LAN polling.
+        If IsEmbeddedInSuperAdmin Then Return
         If liveSyncTimer IsNot Nothing Then Return
-        liveSyncTimer = New System.Windows.Forms.Timer With {.Interval = 4000}
+        liveSyncTimer = New System.Windows.Forms.Timer With {.Interval = LiveSyncService.GetConfiguredIntervalMs()}
         AddHandler liveSyncTimer.Tick, AddressOf LiveSyncTimer_Tick
         liveSyncTimer.Start()
     End Sub
 
-    Private Function HasOpenModalDialog() As Boolean
-        For Each openForm As Form In Application.OpenForms
-            If openForm IsNot Nothing AndAlso Not openForm.IsDisposed AndAlso openForm.Modal Then
-                Return True
-            End If
-        Next
-        Return False
-    End Function
+    Private Sub PositionLiveSyncBadge()
+        If liveSyncBadge Is Nothing OrElse liveSyncBadge.IsDisposed OrElse headerPanel Is Nothing Then Return
+        Dim rightAnchor As Integer = If(userPanel IsNot Nothing, userPanel.Left - 14, headerPanel.ClientSize.Width - 16)
+        Dim badgeLeft = Math.Max(430, rightAnchor - liveSyncBadge.Width)
+        Dim badgeTop = Math.Max(8, (headerPanel.ClientSize.Height - liveSyncBadge.Height) \ 2)
+        liveSyncBadge.Location = New Point(badgeLeft, badgeTop)
+        liveSyncBadge.BringToFront()
+    End Sub
+
+    Public Sub UpdateLiveSyncStatus(isConnected As Boolean)
+        liveSyncConnected = isConnected
+        LiveSyncService.UpdateStatusBadge(liveSyncBadge, isConnected)
+        PositionLiveSyncBadge()
+    End Sub
 
     Private Async Sub LiveSyncTimer_Tick(sender As Object, e As EventArgs)
+        If IsEmbeddedInSuperAdmin Then Return
         If isSyncPolling OrElse Me.IsDisposed OrElse Not Me.Visible Then Return
-        If checkoutView.Visible OrElse Me.OwnedForms.Length > 0 OrElse HasOpenModalDialog() Then Return
+        If Me.OwnedForms.Length > 0 OrElse LiveSyncService.HasOpenModalDialog(Me) Then Return
 
         isSyncPolling = True
         Try
-            Dim signature = Await Task.Run(Function() New SalesRepository().GetSyncSignature())
-            If Me.IsDisposed OrElse Not Me.IsHandleCreated OrElse String.IsNullOrEmpty(signature) Then Return
+            Dim snapshot = Await Task.Run(Function() LiveSyncService.FetchSnapshot(CurrentUserID))
+            If Me.IsDisposed OrElse Not Me.IsHandleCreated Then Return
 
-            If String.IsNullOrEmpty(lastSyncSignature) Then
-                lastSyncSignature = signature
+            If Not snapshot.Success Then
+                If liveSyncConnected Then UpdateLiveSyncStatus(False)
                 Return
             End If
 
-            If Not String.Equals(signature, lastSyncSignature, StringComparison.Ordinal) Then
-                lastSyncSignature = signature
-                If transactionView.Visible Then
-                    If currentProduct Is Nothing AndAlso Not searchTextBox.Focused Then
-                        LoadProducts()
+            Dim reconnected = Not liveSyncConnected
+            If reconnected Then UpdateLiveSyncStatus(True)
+
+            If LiveSyncService.ShouldEnforceSessionLogout(snapshot) Then
+                If liveSyncTimer IsNot Nothing Then liveSyncTimer.Stop()
+                ThemedMessageBox.Show(Me, "Your account has been deactivated by an administrator. You will now be signed out.", "Session Ended", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Me.Close()
+                Return
+            End If
+
+            If lastSyncSnapshot Is Nothing Then
+                lastSyncSnapshot = snapshot
+                If reconnected Then ApplyLiveSyncChange(SyncChangeMask.All Or SyncChangeMask.Reconnected)
+                Return
+            End If
+
+            Dim changes = snapshot.Diff(lastSyncSnapshot)
+            If reconnected Then changes = changes Or SyncChangeMask.Reconnected Or SyncChangeMask.All
+            lastSyncSnapshot = snapshot
+
+            If changes <> SyncChangeMask.None Then
+                ApplyLiveSyncChange(changes)
+            End If
+        Catch
+            If liveSyncConnected Then UpdateLiveSyncStatus(False)
+        Finally
+            isSyncPolling = False
+        End Try
+    End Sub
+
+    Public Sub ApplyLiveSyncChange(changes As SyncChangeMask)
+        If Me.IsDisposed OrElse Not Me.IsHandleCreated OrElse changes = SyncChangeMask.None Then Return
+        If checkoutView.Visible OrElse Me.OwnedForms.Length > 0 OrElse LiveSyncService.HasOpenModalDialog(Me) Then Return
+
+        Try
+            If transactionView.Visible Then
+                Dim affectsProducts = (changes And (SyncChangeMask.Inventory Or SyncChangeMask.Catalog Or SyncChangeMask.Sales Or SyncChangeMask.BatchControls Or SyncChangeMask.Reconnected)) <> SyncChangeMask.None
+                If affectsProducts Then
+                    If Not searchTextBox.Focused Then
+                        RefreshProductsPreservingSelection()
                     ElseIf currentProduct IsNot Nothing Then
                         RefreshSelectedProductInventoryWarnings()
                     End If
-                ElseIf restockView.Visible AndAlso restockSelectedProductId <= 0 AndAlso (restockSearchBox Is Nothing OrElse Not restockSearchBox.Focused) Then
-                    LoadRestockProducts()
+                End If
+
+                Dim affectsWholesale = (changes And (SyncChangeMask.Wholesale Or SyncChangeMask.Reconnected)) <> SyncChangeMask.None
+                If affectsWholesale AndAlso isWholesale AndAlso wholesaleCustomerGrid IsNot Nothing AndAlso
+                   (wholesaleCustomerSearchBox Is Nothing OrElse Not wholesaleCustomerSearchBox.Focused) Then
+                    RefreshWholesaleCustomersPreservingSelection()
+                End If
+            ElseIf restockView.Visible Then
+                Dim affectsRestock = (changes And (SyncChangeMask.Inventory Or SyncChangeMask.Catalog Or SyncChangeMask.Sales Or SyncChangeMask.BatchControls Or SyncChangeMask.Reconnected)) <> SyncChangeMask.None
+                If affectsRestock Then
+                    If restockSelectedProductId <= 0 AndAlso (restockSearchBox Is Nothing OrElse Not restockSearchBox.Focused) Then
+                        LoadRestockProducts()
+                    ElseIf restockSelectedProductId > 0 Then
+                        RefreshSelectedRestockProductLive()
+                    End If
                 End If
             End If
         Catch
+            ' Ignore transient refresh errors during LAN sync
+        End Try
+    End Sub
+
+    Private Sub RefreshProductsPreservingSelection()
+        Dim selectedProductId As Integer = 0
+        If currentProduct IsNot Nothing AndAlso currentProduct.Table IsNot Nothing AndAlso currentProduct.Table.Columns.Contains("ID") Then
+            Integer.TryParse(Convert.ToString(currentProduct("ID")), selectedProductId)
+        End If
+        Dim selectedCategory As String = If(searchFilterCombo IsNot Nothing AndAlso searchFilterCombo.SelectedItem IsNot Nothing,
+                                            Convert.ToString(searchFilterCombo.SelectedItem),
+                                            "All Categories")
+
+        Try
+            Dim manager As New ProductManager()
+            Dim latest = manager.GetProducts(includeInactive:=False)
+            If latest Is Nothing Then Return
+            products = latest
+
+            PopulateCategoryDropdown()
+            If searchFilterCombo IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(selectedCategory) Then
+                Dim idx = searchFilterCombo.FindStringExact(selectedCategory)
+                If idx >= 0 Then
+                    updatingCategoryFilter = True
+                    searchFilterCombo.SelectedIndex = idx
+                    updatingCategoryFilter = False
+                End If
+            End If
+
+            BindSearchResults(products)
+
+            If selectedProductId > 0 AndAlso resultsGrid IsNot Nothing AndAlso resultsGrid.Columns.Contains("Product ID") Then
+                For Each row As DataGridViewRow In resultsGrid.Rows
+                    If row.IsNewRow Then Continue For
+                    Dim rowProductId As Integer
+                    If Integer.TryParse(Convert.ToString(row.Cells("Product ID").Value), rowProductId) AndAlso rowProductId = selectedProductId Then
+                        row.Selected = True
+                        If row.Cells.Count > 1 Then
+                            resultsGrid.CurrentCell = row.Cells(1)
+                        End If
+                        Exit For
+                    End If
+                Next
+            End If
+        Catch
             ' Ignore transient LAN polling hiccups
-        Finally
-            isSyncPolling = False
+        End Try
+    End Sub
+
+    Private Sub RefreshWholesaleCustomersPreservingSelection()
+        If wholesaleCustomerGrid Is Nothing Then Return
+        Dim selectedClientId As Integer = 0
+        If wholesaleCustomerGrid.SelectedRows.Count > 0 AndAlso wholesaleCustomerGrid.Columns.Contains("Client ID") Then
+            Integer.TryParse(Convert.ToString(wholesaleCustomerGrid.SelectedRows(0).Cells("Client ID").Value), selectedClientId)
+        End If
+
+        LoadWholesaleCustomers()
+
+        If selectedClientId > 0 AndAlso wholesaleCustomerGrid.Columns.Contains("Client ID") Then
+            For Each row As DataGridViewRow In wholesaleCustomerGrid.Rows
+                If row.IsNewRow Then Continue For
+                Dim rowClientId As Integer
+                If Integer.TryParse(Convert.ToString(row.Cells("Client ID").Value), rowClientId) AndAlso rowClientId = selectedClientId Then
+                    row.Selected = True
+                    If wholesaleCustomerGrid.Columns.Contains("Company") Then
+                        wholesaleCustomerGrid.CurrentCell = row.Cells("Company")
+                    End If
+                    Exit For
+                End If
+            Next
+        End If
+    End Sub
+
+    Private Sub RefreshSelectedRestockProductLive()
+        If restockSelectedProductId <= 0 Then Return
+        Try
+            Dim pm As New ProductManager()
+            Dim latestProducts = pm.GetProducts(includeInactive:=False)
+            If latestProducts IsNot Nothing Then
+                products = latestProducts
+                Dim updatedRow = products.AsEnumerable().FirstOrDefault(Function(r) Convert.ToInt32(r("ID")) = restockSelectedProductId)
+                If updatedRow IsNot Nothing Then
+                    Dim stockQty = If(updatedRow.IsNull("Stock Quantity"), 0, Convert.ToInt32(updatedRow("Stock Quantity")))
+                    Dim reorderPt = If(updatedRow.IsNull("Reorder Point"), 0, Convert.ToInt32(updatedRow("Reorder Point")))
+                    If restockSelectedStockLabel IsNot Nothing Then
+                        restockSelectedStockLabel.Text = "Current Stock: " & stockQty.ToString() & " units   |   Reorder Point: " & reorderPt.ToString()
+                    End If
+                End If
+            End If
+
+            If restockBatchesGrid IsNot Nothing Then
+                Dim batches = pm.GetProductBatches(restockSelectedProductId)
+                restockBatchesGrid.DataSource = batches
+                If restockBatchesGrid.Columns.Contains("Batch ID") Then restockBatchesGrid.Columns("Batch ID").Visible = False
+                If restockBatchesGrid.Columns.Contains("Expiry Date") Then restockBatchesGrid.Columns("Expiry Date").DefaultCellStyle.Format = "MM/dd/yyyy"
+            End If
+        Catch
+            ' Ignore transient LAN polling hiccups
         End Try
     End Sub
 

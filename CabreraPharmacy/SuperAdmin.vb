@@ -319,8 +319,14 @@ Public Class SuperAdmin
 
     ' Live Multi-Device Sync
     Private liveSyncTimer As System.Windows.Forms.Timer
-    Private lastSyncSignature As String = String.Empty
+    Private lastSyncSnapshot As SyncSnapshot
     Private isSyncPolling As Boolean = False
+    Private liveSyncConnected As Boolean = True
+    Private ReadOnly liveSyncBadges As New List(Of Label)()
+    Private activeDynamicReportReload As Action
+    Private activeDynamicReportMask As SyncChangeMask = SyncChangeMask.None
+    Private activeBuiltInReportReload As Func(Of Task)
+    Private activeBuiltInReportPanel As Panel
 
     ' --- 1. INITIALIZATION & UNIFIED NAVIGATION ---
     Private Sub SuperAdmin_Load(sender As Object, e As EventArgs) Handles MyBase.Load
@@ -496,6 +502,7 @@ Public Class SuperAdmin
             .Visible = False
         }
         embeddedAdminForm = New Admin With {
+            .IsEmbeddedInSuperAdmin = True,
             .TopLevel = False,
             .FormBorderStyle = FormBorderStyle.None,
             .Dock = DockStyle.Fill
@@ -556,6 +563,7 @@ Public Class SuperAdmin
             .Visible = False
         }
         embeddedStaffForm = New Staff With {
+            .IsEmbeddedInSuperAdmin = True,
             .TopLevel = False,
             .FormBorderStyle = FormBorderStyle.None,
             .Dock = DockStyle.Fill
@@ -2658,6 +2666,8 @@ Public Class SuperAdmin
         layout.Controls.Add(body, 0, 1)
         superAdminDynamicReportPanel.Controls.Add(layout)
         ApplyDashboardRoundedCorners(header, 16)
+        activeDynamicReportReload = reload
+        activeDynamicReportMask = SyncChangeMask.Inventory Or SyncChangeMask.Catalog Or SyncChangeMask.BatchControls Or SyncChangeMask.Sales Or SyncChangeMask.Reconnected
         reload()
     End Sub
 
@@ -2854,6 +2864,8 @@ Public Class SuperAdmin
         layout.Controls.Add(body, 0, 1)
         superAdminDynamicReportPanel.Controls.Add(layout)
         ApplyDashboardRoundedCorners(header, 16)
+        activeDynamicReportReload = loadRows
+        activeDynamicReportMask = SyncChangeMask.Sales Or SyncChangeMask.Expenses Or SyncChangeMask.Users Or SyncChangeMask.Reconnected
 
         buildFilters()
     End Sub
@@ -3044,6 +3056,21 @@ Public Class SuperAdmin
                 salesReportTotalLabel.Text = "TOTAL SALES: ₱" & total.ToString("N2")
                 salesDateFilterLabel.Text = "▼  " & If(ComboBox4.SelectedIndex = 0, "Filter by date", "Filter by " & CStr(ComboBox4.SelectedItem).ToLowerInvariant())
             End If
+
+            Dim capturedPanel = reportPanel
+            Dim capturedGrid = grid
+            Dim capturedMode = saleMode
+            Dim capturedIdCol = idColumn
+            Dim capturedDateCol = dateColumn
+            Dim capturedCustomerCol = customerColumn
+            Dim capturedCashierCol = cashierColumn
+            Dim capturedTypeCol = typeColumn
+            Dim capturedTotalCol = totalColumn
+            Dim capturedStatusCol = statusColumn
+            Dim capturedGenLabel = generatedLabel
+            Dim capturedUseFilters = useSalesReportFilters
+            activeBuiltInReportPanel = reportPanel
+            activeBuiltInReportReload = Function() ShowSalesReport(capturedPanel, capturedGrid, capturedMode, capturedIdCol, capturedDateCol, capturedCustomerCol, capturedCashierCol, capturedTypeCol, capturedTotalCol, capturedStatusCol, capturedGenLabel, capturedUseFilters)
 
             ShowReportPanel(reportPanel)
         Catch ex As Exception
@@ -3929,18 +3956,15 @@ Public Class SuperAdmin
     Private Sub EnsureUserPhotoColumn(connection As MySqlConnection)
         If userPhotoColumnEnsured Then Return
         Try
-            Using cmd As New MySqlCommand("ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_photo LONGBLOB DEFAULT NULL;", connection)
+            If ColumnExists(connection, "users", "profile_photo") Then
+                userPhotoColumnEnsured = True
+                Return
+            End If
+            Using cmd As New MySqlCommand("ALTER TABLE users ADD COLUMN profile_photo LONGBLOB DEFAULT NULL;", connection)
                 cmd.ExecuteNonQuery()
             End Using
             userPhotoColumnEnsured = True
         Catch
-            Try
-                Using cmd As New MySqlCommand("ALTER TABLE users ADD COLUMN profile_photo LONGBLOB DEFAULT NULL;", connection)
-                    cmd.ExecuteNonQuery()
-                End Using
-            Catch
-                ' Column already exists
-            End Try
             userPhotoColumnEnsured = True
         End Try
     End Sub
@@ -5166,51 +5190,134 @@ Public Class SuperAdmin
 
     ' --- 6. LIVE MULTI-DEVICE SYNCHRONIZATION & CLEANUP ---
     Private Sub InitializeLiveSync()
+        AttachHeaderSyncBadge(pnlHeaderDashboard)
+        AttachHeaderSyncBadge(pnlHeaderAccounts)
+        AttachHeaderSyncBadge(pnlHeaderReports)
+        UpdateAllLiveSyncBadges(True)
+
         If liveSyncTimer IsNot Nothing Then Return
-        liveSyncTimer = New System.Windows.Forms.Timer With {.Interval = 4000}
+        liveSyncTimer = New System.Windows.Forms.Timer With {.Interval = LiveSyncService.GetConfiguredIntervalMs()}
         AddHandler liveSyncTimer.Tick, AddressOf LiveSyncTimer_Tick
         liveSyncTimer.Start()
     End Sub
 
-    Private Function HasOpenModalDialog() As Boolean
-        For Each openForm As Form In Application.OpenForms
-            If openForm IsNot Nothing AndAlso Not openForm.IsDisposed AndAlso openForm.Modal Then
-                Return True
+    Private Sub AttachHeaderSyncBadge(header As Panel)
+        If header Is Nothing OrElse header.IsDisposed Then Return
+        Dim badge = LiveSyncService.CreateStatusBadge(header)
+        liveSyncBadges.Add(badge)
+        AddHandler header.Resize, Sub(s, ev) PositionHeaderSyncBadge(header, badge)
+        PositionHeaderSyncBadge(header, badge)
+    End Sub
+
+    Private Sub PositionHeaderSyncBadge(header As Panel, badge As Label)
+        If header Is Nothing OrElse header.IsDisposed OrElse badge Is Nothing OrElse badge.IsDisposed Then Return
+        Dim rightAnchor = Math.Max(420, header.ClientSize.Width - 250)
+        Dim badgeLeft = Math.Max(300, rightAnchor - badge.Width)
+        Dim badgeTop = Math.Max(10, (header.ClientSize.Height - badge.Height) \ 2)
+        badge.Location = New Point(badgeLeft, badgeTop)
+        badge.BringToFront()
+    End Sub
+
+    Private Sub UpdateAllLiveSyncBadges(isConnected As Boolean)
+        liveSyncConnected = isConnected
+        For Each badge In liveSyncBadges
+            If badge IsNot Nothing AndAlso Not badge.IsDisposed Then
+                LiveSyncService.UpdateStatusBadge(badge, isConnected)
+                Dim host = TryCast(badge.Parent, Panel)
+                If host IsNot Nothing Then PositionHeaderSyncBadge(host, badge)
             End If
         Next
-        Return False
-    End Function
+        If embeddedAdminForm IsNot Nothing AndAlso Not embeddedAdminForm.IsDisposed Then
+            embeddedAdminForm.UpdateLiveSyncStatus(isConnected)
+        End If
+        If embeddedStaffForm IsNot Nothing AndAlso Not embeddedStaffForm.IsDisposed Then
+            embeddedStaffForm.UpdateLiveSyncStatus(isConnected)
+        End If
+    End Sub
 
     Private Async Sub LiveSyncTimer_Tick(sender As Object, e As EventArgs)
         If isSyncPolling OrElse Me.IsDisposed OrElse Not Me.Visible Then Return
-        If Not pnlDashboard.Visible AndAlso Not pnlAccounts.Visible Then Return
-        If Me.OwnedForms.Length > 0 OrElse HasOpenModalDialog() Then Return
+        If Me.OwnedForms.Length > 0 OrElse LiveSyncService.HasOpenModalDialog(Me) Then Return
 
         isSyncPolling = True
         Try
-            Dim signature = Await Task.Run(Function() New SalesRepository().GetSyncSignature())
-            If Me.IsDisposed OrElse Not Me.IsHandleCreated OrElse String.IsNullOrEmpty(signature) Then Return
+            Dim snapshot = Await Task.Run(Function() LiveSyncService.FetchSnapshot(CurrentUserID))
+            If Me.IsDisposed OrElse Not Me.IsHandleCreated Then Return
 
-            If String.IsNullOrEmpty(lastSyncSignature) Then
-                lastSyncSignature = signature
+            If Not snapshot.Success Then
+                If liveSyncConnected Then UpdateAllLiveSyncBadges(False)
                 Return
             End If
 
-            If Not String.Equals(signature, lastSyncSignature, StringComparison.Ordinal) Then
-                lastSyncSignature = signature
-                If pnlDashboard.Visible Then
-                    LoadSalesDashboardStats()
-                    LoadDashboardTrend(dashboardTrendPeriod)
-                ElseIf pnlAccounts.Visible AndAlso (accountSearchBox Is Nothing OrElse Not accountSearchBox.Focused) Then
-                    LoadAccounts()
-                End If
+            Dim reconnected = Not liveSyncConnected
+            If reconnected Then UpdateAllLiveSyncBadges(True)
+
+            If LiveSyncService.ShouldEnforceSessionLogout(snapshot) Then
+                If liveSyncTimer IsNot Nothing Then liveSyncTimer.Stop()
+                ThemedMessageBox.Show(Me, "Your account has been deactivated. You will now be signed out.", "Session Ended", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Me.Close()
+                Return
+            End If
+
+            If lastSyncSnapshot Is Nothing Then
+                lastSyncSnapshot = snapshot
+                If reconnected Then Await ApplySuperAdminLiveSyncChange(SyncChangeMask.All Or SyncChangeMask.Reconnected)
+                Return
+            End If
+
+            Dim changes = snapshot.Diff(lastSyncSnapshot)
+            If reconnected Then changes = changes Or SyncChangeMask.Reconnected Or SyncChangeMask.All
+            lastSyncSnapshot = snapshot
+
+            If changes <> SyncChangeMask.None Then
+                Await ApplySuperAdminLiveSyncChange(changes)
             End If
         Catch
-            ' Ignore transient LAN polling hiccups
+            If liveSyncConnected Then UpdateAllLiveSyncBadges(False)
         Finally
             isSyncPolling = False
         End Try
     End Sub
+
+    Private Async Function ApplySuperAdminLiveSyncChange(changes As SyncChangeMask) As Task
+        If Me.IsDisposed OrElse Not Me.IsHandleCreated OrElse changes = SyncChangeMask.None Then Return
+        If Me.OwnedForms.Length > 0 OrElse LiveSyncService.HasOpenModalDialog(Me) Then Return
+
+        Try
+            If embeddedAdminHost IsNot Nothing AndAlso embeddedAdminHost.Visible AndAlso
+               embeddedAdminForm IsNot Nothing AndAlso Not embeddedAdminForm.IsDisposed Then
+                embeddedAdminForm.ApplyLiveSyncChange(changes)
+                Return
+            End If
+
+            If embeddedStaffHost IsNot Nothing AndAlso embeddedStaffHost.Visible AndAlso
+               embeddedStaffForm IsNot Nothing AndAlso Not embeddedStaffForm.IsDisposed Then
+                embeddedStaffForm.ApplyLiveSyncChange(changes)
+                Return
+            End If
+
+            If pnlDashboard.Visible Then
+                If (changes And (SyncChangeMask.Sales Or SyncChangeMask.Inventory Or SyncChangeMask.Catalog Or SyncChangeMask.Expenses Or SyncChangeMask.BatchControls Or SyncChangeMask.Reconnected)) <> SyncChangeMask.None Then
+                    LoadSalesDashboardStats()
+                    LoadDashboardTrend(dashboardTrendPeriod)
+                End If
+            ElseIf pnlAccounts.Visible AndAlso (accountSearchBox Is Nothing OrElse Not accountSearchBox.Focused) Then
+                If (changes And (SyncChangeMask.Users Or SyncChangeMask.Reconnected)) <> SyncChangeMask.None Then
+                    LoadAccounts()
+                End If
+            ElseIf superAdminDynamicReportPanel IsNot Nothing AndAlso superAdminDynamicReportPanel.Visible AndAlso activeDynamicReportReload IsNot Nothing Then
+                If (changes And activeDynamicReportMask) <> SyncChangeMask.None Then
+                    activeDynamicReportReload.Invoke()
+                End If
+            ElseIf activeBuiltInReportPanel IsNot Nothing AndAlso activeBuiltInReportPanel.Visible AndAlso activeBuiltInReportReload IsNot Nothing Then
+                If (changes And (SyncChangeMask.Sales Or SyncChangeMask.Wholesale Or SyncChangeMask.Users Or SyncChangeMask.Reconnected)) <> SyncChangeMask.None Then
+                    Await activeBuiltInReportReload.Invoke()
+                End If
+            End If
+        Catch
+            ' Ignore transient refresh errors during LAN sync
+        End Try
+    End Function
 
     Private Sub SuperAdmin_FormClosing(sender As Object, e As FormClosingEventArgs) Handles MyBase.FormClosing
         If liveSyncTimer IsNot Nothing Then

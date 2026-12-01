@@ -19,6 +19,9 @@ Public Class ExpiryManagementForm
     Private ReadOnly confirmActionButton As New Button()
     Private ReadOnly cancelActionButton As New Button()
     Private migrationApplied As Boolean
+    Private liveSyncTimer As System.Windows.Forms.Timer
+    Private lastSyncSnapshot As SyncSnapshot
+    Private isSyncPolling As Boolean
 
     Public Sub New()
         Text = "Near-Expiry and Expired Batches"
@@ -157,6 +160,7 @@ Public Class ExpiryManagementForm
             RefreshMigrationState()
             UiSelectionStyler.ApplyToForm(Me)
             LoadBatches()
+            InitializeLiveSync()
         End If
     End Sub
 
@@ -363,5 +367,51 @@ Public Class ExpiryManagementForm
     Private Sub ShowWorkflowError(ex As Exception)
         ThemedMessageBox.Show("The batch action was not completed. " & ex.Message,
                         "Batch controls", MessageBoxButtons.OK, MessageBoxIcon.Error)
+    End Sub
+
+    Private Sub InitializeLiveSync()
+        If liveSyncTimer IsNot Nothing Then Return
+        liveSyncTimer = New System.Windows.Forms.Timer With {.Interval = LiveSyncService.GetConfiguredIntervalMs()}
+        AddHandler liveSyncTimer.Tick, AddressOf LiveSyncTimer_Tick
+        AddHandler Me.FormClosed, AddressOf ExpiryManagementForm_FormClosed
+        liveSyncTimer.Start()
+    End Sub
+
+    Private Async Sub LiveSyncTimer_Tick(sender As Object, e As EventArgs)
+        If isSyncPolling OrElse Me.IsDisposed OrElse Not Me.Visible Then Return
+        If LiveSyncService.HasOpenModalDialog(Me) Then Return
+
+        isSyncPolling = True
+        Try
+            Dim snapshot = Await Threading.Tasks.Task.Run(Function() LiveSyncService.FetchSnapshot(CurrentUserID))
+            If Me.IsDisposed OrElse Not Me.IsHandleCreated OrElse Not snapshot.Success Then Return
+
+            If lastSyncSnapshot Is Nothing Then
+                lastSyncSnapshot = snapshot
+                Return
+            End If
+
+            Dim changes = snapshot.Diff(lastSyncSnapshot)
+            lastSyncSnapshot = snapshot
+            If (changes And (SyncChangeMask.Inventory Or SyncChangeMask.Catalog Or SyncChangeMask.BatchControls Or SyncChangeMask.Sales)) <> SyncChangeMask.None Then
+                LoadBatches()
+                If migrationApplied AndAlso BatchControlRepository.IsAuthorizedUser() Then
+                    LoadQuarantines()
+                    LoadBatchActions()
+                End If
+            End If
+        Catch
+            ' Ignore transient LAN polling hiccups
+        Finally
+            isSyncPolling = False
+        End Try
+    End Sub
+
+    Private Sub ExpiryManagementForm_FormClosed(sender As Object, e As FormClosedEventArgs)
+        If liveSyncTimer IsNot Nothing Then
+            liveSyncTimer.Stop()
+            liveSyncTimer.Dispose()
+            liveSyncTimer = Nothing
+        End If
     End Sub
 End Class

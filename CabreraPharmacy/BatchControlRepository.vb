@@ -93,28 +93,31 @@ Public Class BatchControlRepository
         EnsureAuthorized()
         ValidateQuantityAndReason(quantity, reason)
 
-        Using connection = GetConnection()
-            connection.Open()
-            Using transaction = connection.BeginTransaction()
-                EnsureMigrationApplied(connection, transaction)
-                Dim remaining = LockBatchQuantity(connection, transaction, batchId)
-                Dim reserved = GetReservedQuantity(connection, transaction, batchId)
-                If quantity > remaining - reserved Then
-                    Throw New InvalidOperationException("The requested quarantine exceeds unreserved physical stock.")
-                End If
+        ExecuteWithRetry(
+            Sub()
+                Using connection = GetConnection()
+                    connection.Open()
+                    Using transaction = connection.BeginTransaction()
+                        EnsureMigrationApplied(connection, transaction)
+                        Dim remaining = LockBatchQuantity(connection, transaction, batchId)
+                        Dim reserved = GetReservedQuantity(connection, transaction, batchId)
+                        If quantity > remaining - reserved Then
+                            Throw New InvalidOperationException("The requested quarantine exceeds unreserved physical stock.")
+                        End If
 
-                Const query As String = "INSERT INTO inventory_batch_quarantines (batch_id, quantity, reason, status, created_by) " &
-                                       "VALUES (@batchId, @quantity, @reason, 'Active', @userId)"
-                Using command As New MySqlCommand(query, connection, transaction)
-                    command.Parameters.AddWithValue("@batchId", batchId)
-                    command.Parameters.AddWithValue("@quantity", quantity)
-                    command.Parameters.AddWithValue("@reason", reason.Trim())
-                    command.Parameters.AddWithValue("@userId", CurrentUserID)
-                    command.ExecuteNonQuery()
+                        Const query As String = "INSERT INTO inventory_batch_quarantines (batch_id, quantity, reason, status, created_by) " &
+                                               "VALUES (@batchId, @quantity, @reason, 'Active', @userId)"
+                        Using command As New MySqlCommand(query, connection, transaction)
+                            command.Parameters.AddWithValue("@batchId", batchId)
+                            command.Parameters.AddWithValue("@quantity", quantity)
+                            command.Parameters.AddWithValue("@reason", reason.Trim())
+                            command.Parameters.AddWithValue("@userId", CurrentUserID)
+                            command.ExecuteNonQuery()
+                        End Using
+                        transaction.Commit()
+                    End Using
                 End Using
-                transaction.Commit()
-            End Using
-        End Using
+            End Sub)
     End Sub
 
     Public Sub ReleaseQuarantine(quarantineId As Long, releaseReason As String)
@@ -122,31 +125,34 @@ Public Class BatchControlRepository
         If String.IsNullOrWhiteSpace(releaseReason) Then Throw New ArgumentException("A release reason is required.", NameOf(releaseReason))
         If releaseReason.Trim().Length > 500 Then Throw New ArgumentException("The release reason cannot exceed 500 characters.", NameOf(releaseReason))
 
-        Using connection = GetConnection()
-            connection.Open()
-            Using transaction = connection.BeginTransaction()
-                EnsureMigrationApplied(connection, transaction)
-                Const batchQuery As String = "SELECT batch_id FROM inventory_batch_quarantines WHERE quarantine_id = @id"
-                Dim batchId As Integer
-                Using command As New MySqlCommand(batchQuery, connection, transaction)
-                    command.Parameters.AddWithValue("@id", quarantineId)
-                    Dim result = command.ExecuteScalar()
-                    If result Is Nothing OrElse Convert.IsDBNull(result) Then Throw New InvalidOperationException("The quarantine record no longer exists.")
-                    batchId = Convert.ToInt32(result)
-                End Using
-                LockBatchQuantity(connection, transaction, batchId)
+        ExecuteWithRetry(
+            Sub()
+                Using connection = GetConnection()
+                    connection.Open()
+                    Using transaction = connection.BeginTransaction()
+                        EnsureMigrationApplied(connection, transaction)
+                        Const batchQuery As String = "SELECT batch_id FROM inventory_batch_quarantines WHERE quarantine_id = @id"
+                        Dim batchId As Integer
+                        Using command As New MySqlCommand(batchQuery, connection, transaction)
+                            command.Parameters.AddWithValue("@id", quarantineId)
+                            Dim result = command.ExecuteScalar()
+                            If result Is Nothing OrElse Convert.IsDBNull(result) Then Throw New InvalidOperationException("The quarantine record no longer exists.")
+                            batchId = Convert.ToInt32(result)
+                        End Using
+                        LockBatchQuantity(connection, transaction, batchId)
 
-                Const releaseQuery As String = "UPDATE inventory_batch_quarantines SET status = 'Released', released_by = @userId, released_at = CURRENT_TIMESTAMP, release_reason = @reason " &
-                                              "WHERE quarantine_id = @id AND status = 'Active'"
-                Using command As New MySqlCommand(releaseQuery, connection, transaction)
-                    command.Parameters.AddWithValue("@userId", CurrentUserID)
-                    command.Parameters.AddWithValue("@reason", releaseReason.Trim())
-                    command.Parameters.AddWithValue("@id", quarantineId)
-                    If command.ExecuteNonQuery() <> 1 Then Throw New InvalidOperationException("This quarantine record is no longer active.")
+                        Const releaseQuery As String = "UPDATE inventory_batch_quarantines SET status = 'Released', released_by = @userId, released_at = CURRENT_TIMESTAMP, release_reason = @reason " &
+                                                      "WHERE quarantine_id = @id AND status = 'Active'"
+                        Using command As New MySqlCommand(releaseQuery, connection, transaction)
+                            command.Parameters.AddWithValue("@userId", CurrentUserID)
+                            command.Parameters.AddWithValue("@reason", releaseReason.Trim())
+                            command.Parameters.AddWithValue("@id", quarantineId)
+                            If command.ExecuteNonQuery() <> 1 Then Throw New InvalidOperationException("This quarantine record is no longer active.")
+                        End Using
+                        transaction.Commit()
+                    End Using
                 End Using
-                transaction.Commit()
-            End Using
-        End Using
+            End Sub)
     End Sub
 
     Public Sub RequestBatchAction(batchId As Integer, actionType As String, quantity As Integer, reason As String)
@@ -157,29 +163,32 @@ Public Class BatchControlRepository
             Throw New ArgumentException("The batch action type is not supported.", NameOf(actionType))
         End If
 
-        Using connection = GetConnection()
-            connection.Open()
-            Using transaction = connection.BeginTransaction()
-                EnsureMigrationApplied(connection, transaction)
-                Dim remaining = LockBatchQuantity(connection, transaction, batchId)
-                Dim reserved = GetReservedQuantity(connection, transaction, batchId)
-                If quantity > remaining - reserved Then
-                    Throw New InvalidOperationException("The requested action exceeds stock not already quarantined or reserved by a pending action.")
-                End If
+        ExecuteWithRetry(
+            Sub()
+                Using connection = GetConnection()
+                    connection.Open()
+                    Using transaction = connection.BeginTransaction()
+                        EnsureMigrationApplied(connection, transaction)
+                        Dim remaining = LockBatchQuantity(connection, transaction, batchId)
+                        Dim reserved = GetReservedQuantity(connection, transaction, batchId)
+                        If quantity > remaining - reserved Then
+                            Throw New InvalidOperationException("The requested action exceeds stock not already quarantined or reserved by a pending action.")
+                        End If
 
-                Const query As String = "INSERT INTO inventory_batch_actions (batch_id, action_type, quantity, reason, status, requested_by) " &
-                                       "VALUES (@batchId, @actionType, @quantity, @reason, 'Pending', @userId)"
-                Using command As New MySqlCommand(query, connection, transaction)
-                    command.Parameters.AddWithValue("@batchId", batchId)
-                    command.Parameters.AddWithValue("@actionType", actionType)
-                    command.Parameters.AddWithValue("@quantity", quantity)
-                    command.Parameters.AddWithValue("@reason", reason.Trim())
-                    command.Parameters.AddWithValue("@userId", CurrentUserID)
-                    command.ExecuteNonQuery()
+                        Const query As String = "INSERT INTO inventory_batch_actions (batch_id, action_type, quantity, reason, status, requested_by) " &
+                                               "VALUES (@batchId, @actionType, @quantity, @reason, 'Pending', @userId)"
+                        Using command As New MySqlCommand(query, connection, transaction)
+                            command.Parameters.AddWithValue("@batchId", batchId)
+                            command.Parameters.AddWithValue("@actionType", actionType)
+                            command.Parameters.AddWithValue("@quantity", quantity)
+                            command.Parameters.AddWithValue("@reason", reason.Trim())
+                            command.Parameters.AddWithValue("@userId", CurrentUserID)
+                            command.ExecuteNonQuery()
+                        End Using
+                        transaction.Commit()
+                    End Using
                 End Using
-                transaction.Commit()
-            End Using
-        End Using
+            End Sub)
     End Sub
 
     Public Sub ConfirmBatchAction(actionId As Long, confirmationNote As String)
@@ -188,56 +197,68 @@ Public Class BatchControlRepository
             Throw New ArgumentException("The confirmation note cannot exceed 500 characters.", NameOf(confirmationNote))
         End If
 
-        Using connection = GetConnection()
-            connection.Open()
-            Using transaction = connection.BeginTransaction()
-                EnsureMigrationApplied(connection, transaction)
-                Dim batchId As Integer
-                Const batchQuery As String = "SELECT batch_id FROM inventory_batch_actions WHERE action_id = @id"
-                Using command As New MySqlCommand(batchQuery, connection, transaction)
-                    command.Parameters.AddWithValue("@id", actionId)
-                    Dim result = command.ExecuteScalar()
-                    If result Is Nothing OrElse Convert.IsDBNull(result) Then Throw New InvalidOperationException("The batch action no longer exists.")
-                    batchId = Convert.ToInt32(result)
-                End Using
+        ExecuteWithRetry(
+            Sub()
+                Using connection = GetConnection()
+                    connection.Open()
+                    Using transaction = connection.BeginTransaction()
+                        EnsureMigrationApplied(connection, transaction)
+                        Dim batchId As Integer
+                        Dim productId As Integer
+                        Const batchQuery As String = "SELECT a.batch_id, b.product_ID FROM inventory_batch_actions a INNER JOIN inventory_batch b ON b.batch_id = a.batch_id WHERE a.action_id = @id"
+                        Using command As New MySqlCommand(batchQuery, connection, transaction)
+                            command.Parameters.AddWithValue("@id", actionId)
+                            Using reader = command.ExecuteReader()
+                                If Not reader.Read() Then Throw New InvalidOperationException("The batch action no longer exists.")
+                                batchId = reader.GetInt32("batch_id")
+                                productId = reader.GetInt32("product_ID")
+                            End Using
+                        End Using
 
-                Dim remaining = LockBatchQuantity(connection, transaction, batchId)
-                Dim actionQuantity As Integer
-                Const actionQuery As String = "SELECT quantity, status FROM inventory_batch_actions WHERE action_id = @id FOR UPDATE"
-                Using command As New MySqlCommand(actionQuery, connection, transaction)
-                    command.Parameters.AddWithValue("@id", actionId)
-                    Using reader = command.ExecuteReader()
-                        If Not reader.Read() Then Throw New InvalidOperationException("The batch action no longer exists.")
-                        If Not String.Equals(reader.GetString("status"), "Pending", StringComparison.OrdinalIgnoreCase) Then
-                            Throw New InvalidOperationException("Only pending batch actions can be confirmed.")
+                        ' Lock product row before inventory_batch to match SaveSale and RestockProductBatch lock order.
+                        Using lockProductCmd As New MySqlCommand("SELECT product_ID FROM product WHERE product_ID = @productId FOR UPDATE", connection, transaction)
+                            lockProductCmd.Parameters.AddWithValue("@productId", productId)
+                            lockProductCmd.ExecuteScalar()
+                        End Using
+
+                        Dim remaining = LockBatchQuantity(connection, transaction, batchId)
+                        Dim actionQuantity As Integer
+                        Const actionQuery As String = "SELECT quantity, status FROM inventory_batch_actions WHERE action_id = @id FOR UPDATE"
+                        Using command As New MySqlCommand(actionQuery, connection, transaction)
+                            command.Parameters.AddWithValue("@id", actionId)
+                            Using reader = command.ExecuteReader()
+                                If Not reader.Read() Then Throw New InvalidOperationException("The batch action no longer exists.")
+                                If Not String.Equals(reader.GetString("status"), "Pending", StringComparison.OrdinalIgnoreCase) Then
+                                    Throw New InvalidOperationException("Only pending batch actions can be confirmed.")
+                                End If
+                                actionQuantity = reader.GetInt32("quantity")
+                            End Using
+                        End Using
+                        If actionQuantity < 1 OrElse remaining < actionQuantity Then
+                            Throw New InvalidOperationException("The remaining batch quantity no longer covers this action.")
                         End If
-                        actionQuantity = reader.GetInt32("quantity")
+
+                        Const updateBatch As String = "UPDATE inventory_batch SET quantity_remaining = quantity_remaining - @quantity " &
+                                                      "WHERE batch_id = @batchId AND quantity_remaining >= @quantity"
+                        Using command As New MySqlCommand(updateBatch, connection, transaction)
+                            command.Parameters.AddWithValue("@quantity", actionQuantity)
+                            command.Parameters.AddWithValue("@batchId", batchId)
+                            If command.ExecuteNonQuery() <> 1 Then Throw New InvalidOperationException("The batch quantity changed; refresh and try again.")
+                        End Using
+
+                        Const updateAction As String = "UPDATE inventory_batch_actions SET status = 'Confirmed', confirmed_by = @userId, confirmed_at = CURRENT_TIMESTAMP, confirmation_note = @note " &
+                                                      "WHERE action_id = @id AND status = 'Pending'"
+                        Using command As New MySqlCommand(updateAction, connection, transaction)
+                            command.Parameters.AddWithValue("@userId", CurrentUserID)
+                            command.Parameters.AddWithValue("@note", If(String.IsNullOrWhiteSpace(confirmationNote), CType(DBNull.Value, Object), confirmationNote.Trim()))
+                            command.Parameters.AddWithValue("@id", actionId)
+                            If command.ExecuteNonQuery() <> 1 Then Throw New InvalidOperationException("The action status changed; refresh and try again.")
+                        End Using
+                        SynchronizeProductStock(connection, transaction, batchId)
+                        transaction.Commit()
                     End Using
                 End Using
-                If actionQuantity < 1 OrElse remaining < actionQuantity Then
-                    Throw New InvalidOperationException("The remaining batch quantity no longer covers this action.")
-                End If
-
-                Const updateBatch As String = "UPDATE inventory_batch SET quantity_remaining = quantity_remaining - @quantity " &
-                                              "WHERE batch_id = @batchId AND quantity_remaining >= @quantity"
-                Using command As New MySqlCommand(updateBatch, connection, transaction)
-                    command.Parameters.AddWithValue("@quantity", actionQuantity)
-                    command.Parameters.AddWithValue("@batchId", batchId)
-                    If command.ExecuteNonQuery() <> 1 Then Throw New InvalidOperationException("The batch quantity changed; refresh and try again.")
-                End Using
-
-                Const updateAction As String = "UPDATE inventory_batch_actions SET status = 'Confirmed', confirmed_by = @userId, confirmed_at = CURRENT_TIMESTAMP, confirmation_note = @note " &
-                                              "WHERE action_id = @id AND status = 'Pending'"
-                Using command As New MySqlCommand(updateAction, connection, transaction)
-                    command.Parameters.AddWithValue("@userId", CurrentUserID)
-                    command.Parameters.AddWithValue("@note", If(String.IsNullOrWhiteSpace(confirmationNote), CType(DBNull.Value, Object), confirmationNote.Trim()))
-                    command.Parameters.AddWithValue("@id", actionId)
-                    If command.ExecuteNonQuery() <> 1 Then Throw New InvalidOperationException("The action status changed; refresh and try again.")
-                End Using
-                SynchronizeProductStock(connection, transaction, batchId)
-                transaction.Commit()
-            End Using
-        End Using
+            End Sub)
     End Sub
 
     Public Sub CancelBatchAction(actionId As Long, cancellationReason As String)
@@ -245,31 +266,34 @@ Public Class BatchControlRepository
         If String.IsNullOrWhiteSpace(cancellationReason) Then Throw New ArgumentException("A cancellation reason is required.", NameOf(cancellationReason))
         If cancellationReason.Trim().Length > 500 Then Throw New ArgumentException("The cancellation reason cannot exceed 500 characters.", NameOf(cancellationReason))
 
-        Using connection = GetConnection()
-            connection.Open()
-            Using transaction = connection.BeginTransaction()
-                EnsureMigrationApplied(connection, transaction)
-                Dim batchId As Integer
-                Const batchQuery As String = "SELECT batch_id FROM inventory_batch_actions WHERE action_id = @id"
-                Using command As New MySqlCommand(batchQuery, connection, transaction)
-                    command.Parameters.AddWithValue("@id", actionId)
-                    Dim result = command.ExecuteScalar()
-                    If result Is Nothing OrElse Convert.IsDBNull(result) Then Throw New InvalidOperationException("The batch action no longer exists.")
-                    batchId = Convert.ToInt32(result)
-                End Using
-                LockBatchQuantity(connection, transaction, batchId)
+        ExecuteWithRetry(
+            Sub()
+                Using connection = GetConnection()
+                    connection.Open()
+                    Using transaction = connection.BeginTransaction()
+                        EnsureMigrationApplied(connection, transaction)
+                        Dim batchId As Integer
+                        Const batchQuery As String = "SELECT batch_id FROM inventory_batch_actions WHERE action_id = @id"
+                        Using command As New MySqlCommand(batchQuery, connection, transaction)
+                            command.Parameters.AddWithValue("@id", actionId)
+                            Dim result = command.ExecuteScalar()
+                            If result Is Nothing OrElse Convert.IsDBNull(result) Then Throw New InvalidOperationException("The batch action no longer exists.")
+                            batchId = Convert.ToInt32(result)
+                        End Using
+                        LockBatchQuantity(connection, transaction, batchId)
 
-                Const query As String = "UPDATE inventory_batch_actions SET status = 'Cancelled', cancelled_by = @userId, cancelled_at = CURRENT_TIMESTAMP, cancellation_reason = @reason " &
-                                        "WHERE action_id = @id AND status = 'Pending'"
-                Using command As New MySqlCommand(query, connection, transaction)
-                    command.Parameters.AddWithValue("@userId", CurrentUserID)
-                    command.Parameters.AddWithValue("@reason", cancellationReason.Trim())
-                    command.Parameters.AddWithValue("@id", actionId)
-                    If command.ExecuteNonQuery() <> 1 Then Throw New InvalidOperationException("Only pending batch actions can be cancelled.")
+                        Const query As String = "UPDATE inventory_batch_actions SET status = 'Cancelled', cancelled_by = @userId, cancelled_at = CURRENT_TIMESTAMP, cancellation_reason = @reason " &
+                                                "WHERE action_id = @id AND status = 'Pending'"
+                        Using command As New MySqlCommand(query, connection, transaction)
+                            command.Parameters.AddWithValue("@userId", CurrentUserID)
+                            command.Parameters.AddWithValue("@reason", cancellationReason.Trim())
+                            command.Parameters.AddWithValue("@id", actionId)
+                            If command.ExecuteNonQuery() <> 1 Then Throw New InvalidOperationException("Only pending batch actions can be cancelled.")
+                        End Using
+                        transaction.Commit()
+                    End Using
                 End Using
-                transaction.Commit()
-            End Using
-        End Using
+            End Sub)
     End Sub
 
     Private Shared Sub EnsureAuthorized()

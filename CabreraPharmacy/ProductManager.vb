@@ -1,25 +1,26 @@
-﻿Imports MySql.Data.MySqlClient
+Imports MySql.Data.MySqlClient
 Imports System.Data
 
 Public Class ProductManager
 
     Private Shared itemPlacementColumnEnsured As Boolean = False
 
+    Public Shared Sub ResetSchemaCache()
+        itemPlacementColumnEnsured = False
+    End Sub
+
     Private Shared Sub EnsureItemPlacementColumn(conn As MySqlConnection)
         If itemPlacementColumnEnsured Then Return
         Try
-            Using cmd As New MySqlCommand("ALTER TABLE product ADD COLUMN IF NOT EXISTS item_placement VARCHAR(100) DEFAULT 'Unassigned' AFTER CPR_number;", conn)
+            If ColumnExists(conn, "product", "item_placement") Then
+                itemPlacementColumnEnsured = True
+                Return
+            End If
+            Using cmd As New MySqlCommand("ALTER TABLE product ADD COLUMN item_placement VARCHAR(100) DEFAULT 'Unassigned' AFTER CPR_number;", conn)
                 cmd.ExecuteNonQuery()
             End Using
             itemPlacementColumnEnsured = True
         Catch
-            Try
-                Using cmd As New MySqlCommand("ALTER TABLE product ADD COLUMN item_placement VARCHAR(100) DEFAULT 'Unassigned' AFTER CPR_number;", conn)
-                    cmd.ExecuteNonQuery()
-                End Using
-            Catch
-                ' Column already exists
-            End Try
             itemPlacementColumnEnsured = True
         End Try
     End Sub
@@ -207,49 +208,61 @@ Public Class ProductManager
         If quantityAdded < 1 Then Throw New ArgumentOutOfRangeException(NameOf(quantityAdded), "Restock quantity must be at least 1.")
         If expiryDate.Date <= Date.Today Then Throw New ArgumentException("Expiry date must be in the future.", NameOf(expiryDate))
 
-        Using conn = GetConnection()
-            conn.Open()
-            EnsureItemPlacementColumn(conn)
-            Using tx = conn.BeginTransaction()
-                Try
-                    Const insertBatch = "INSERT INTO inventory_batch (product_ID, batch_no, expiry_date, quantity_received, quantity_remaining, date_received, supplier_ID) " &
-                                        "VALUES (@productId, @batchNo, @expiryDate, @qty, @qty, CURDATE(), @supplierId)"
-                    Using cmd As New MySqlCommand(insertBatch, conn, tx)
-                        cmd.Parameters.AddWithValue("@productId", productId)
-                        cmd.Parameters.AddWithValue("@batchNo", batchNo.Trim().ToUpperInvariant())
-                        cmd.Parameters.AddWithValue("@expiryDate", expiryDate.Date)
-                        cmd.Parameters.AddWithValue("@qty", quantityAdded)
-                        cmd.Parameters.AddWithValue("@supplierId", If(supplierId.HasValue AndAlso supplierId.Value > 0, CType(supplierId.Value, Object), DBNull.Value))
-                        cmd.ExecuteNonQuery()
+        ExecuteWithRetry(
+            Sub()
+                Using conn = GetConnection()
+                    conn.Open()
+                    EnsureItemPlacementColumn(conn)
+                    Using tx = conn.BeginTransaction()
+                        Try
+                            ' Lock product row first to keep lock ordering consistent with SaveSale across devices.
+                            Using lockCmd As New MySqlCommand("SELECT product_ID FROM product WHERE product_ID = @productId FOR UPDATE", conn, tx)
+                                lockCmd.Parameters.AddWithValue("@productId", productId)
+                                Dim found = lockCmd.ExecuteScalar()
+                                If found Is Nothing OrElse Convert.IsDBNull(found) Then
+                                    Throw New InvalidOperationException("The selected product no longer exists.")
+                                End If
+                            End Using
+
+                            Const insertBatch = "INSERT INTO inventory_batch (product_ID, batch_no, expiry_date, quantity_received, quantity_remaining, date_received, supplier_ID) " &
+                                                "VALUES (@productId, @batchNo, @expiryDate, @qty, @qty, CURDATE(), @supplierId)"
+                            Using cmd As New MySqlCommand(insertBatch, conn, tx)
+                                cmd.Parameters.AddWithValue("@productId", productId)
+                                cmd.Parameters.AddWithValue("@batchNo", batchNo.Trim().ToUpperInvariant())
+                                cmd.Parameters.AddWithValue("@expiryDate", expiryDate.Date)
+                                cmd.Parameters.AddWithValue("@qty", quantityAdded)
+                                cmd.Parameters.AddWithValue("@supplierId", If(supplierId.HasValue AndAlso supplierId.Value > 0, CType(supplierId.Value, Object), DBNull.Value))
+                                cmd.ExecuteNonQuery()
+                            End Using
+
+                            Const syncStock = "UPDATE product SET stock_quantity = " &
+                                              "(SELECT COALESCE(SUM(quantity_remaining), 0) FROM inventory_batch WHERE product_ID = @productId) " &
+                                              "WHERE product_ID = @productId"
+                            Using cmd As New MySqlCommand(syncStock, conn, tx)
+                                cmd.Parameters.AddWithValue("@productId", productId)
+                                cmd.ExecuteNonQuery()
+                            End Using
+
+                            If itemPlacement IsNot Nothing Then
+                                Const updatePlacement = "UPDATE product SET item_placement = @placement WHERE product_ID = @productId"
+                                Using cmd As New MySqlCommand(updatePlacement, conn, tx)
+                                    cmd.Parameters.AddWithValue("@placement", If(String.IsNullOrWhiteSpace(itemPlacement), "Unassigned", itemPlacement.Trim()))
+                                    cmd.Parameters.AddWithValue("@productId", productId)
+                                    cmd.ExecuteNonQuery()
+                                End Using
+                            End If
+
+                            tx.Commit()
+                        Catch
+                            Try
+                                tx.Rollback()
+                            Catch
+                            End Try
+                            Throw
+                        End Try
                     End Using
-
-                    Const syncStock = "UPDATE product SET stock_quantity = " &
-                                      "(SELECT COALESCE(SUM(quantity_remaining), 0) FROM inventory_batch WHERE product_ID = @productId) " &
-                                      "WHERE product_ID = @productId"
-                    Using cmd As New MySqlCommand(syncStock, conn, tx)
-                        cmd.Parameters.AddWithValue("@productId", productId)
-                        cmd.ExecuteNonQuery()
-                    End Using
-
-                    If itemPlacement IsNot Nothing Then
-                        Const updatePlacement = "UPDATE product SET item_placement = @placement WHERE product_ID = @productId"
-                        Using cmd As New MySqlCommand(updatePlacement, conn, tx)
-                            cmd.Parameters.AddWithValue("@placement", If(String.IsNullOrWhiteSpace(itemPlacement), "Unassigned", itemPlacement.Trim()))
-                            cmd.Parameters.AddWithValue("@productId", productId)
-                            cmd.ExecuteNonQuery()
-                        End Using
-                    End If
-
-                    tx.Commit()
-                Catch
-                    Try
-                        tx.Rollback()
-                    Catch
-                    End Try
-                    Throw
-                End Try
-            End Using
-        End Using
+                End Using
+            End Sub)
     End Sub
 
     Public Sub UpdatePrices(productId As Integer, newRetailPrice As Decimal, newWholesalePrice As Decimal)

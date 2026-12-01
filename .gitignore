@@ -361,3 +361,6 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# Per-device LAN database configuration (contains MySQL host/credentials)
+dbconfig.json

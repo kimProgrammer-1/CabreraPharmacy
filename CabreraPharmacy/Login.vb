@@ -3,29 +3,125 @@ Imports MySql.Data.MySqlClient
 Public Class Login
 
     Private loginDesignScaled As Boolean
+    Private serverStatusBar As Panel
+    Private serverStatusLabel As Label
+    Private serverSettingsButton As Button
 
     Private Sub Login_Load(sender As Object, e As EventArgs) Handles MyBase.Load
         KeyPreview = True
-        Try
-            EnsureDatabase()
-            ' Password starts hidden; use the existing hidepass PictureBox as the toggle.
-            PasswordField.UseSystemPasswordChar = True
-            hidepass.Visible = True
-            passvisible.Visible = False
-            hidepass.BringToFront()
-            hidepass.Cursor = Cursors.Hand
-            passvisible.Cursor = Cursors.Hand
+        ' Password starts hidden; use the existing hidepass PictureBox as the toggle.
+        PasswordField.UseSystemPasswordChar = True
+        hidepass.Visible = True
+        passvisible.Visible = False
+        hidepass.BringToFront()
+        hidepass.Cursor = Cursors.Hand
+        passvisible.Cursor = Cursors.Hand
 
-            ' Old placeholder PictureBoxes are no longer used.
-            picHide.Visible = False
-            View.Visible = False
+        ' Old placeholder PictureBoxes are no longer used.
+        picHide.Visible = False
+        View.Visible = False
+
+        InitializeServerSettingsBar()
+        TryConnectAndInitializeDatabase(promptToConfigureOnFailure:=True)
+    End Sub
+
+    Private Sub InitializeServerSettingsBar()
+        If serverStatusBar IsNot Nothing Then Return
+
+        serverStatusBar = New Panel With {
+            .Name = "serverStatusBar",
+            .Height = 40,
+            .Width = 440,
+            .BackColor = Color.FromArgb(245, 249, 246),
+            .BorderStyle = BorderStyle.FixedSingle,
+            .Padding = New Padding(10, 5, 10, 5)
+        }
+
+        serverStatusLabel = New Label With {
+            .AutoSize = False,
+            .Dock = DockStyle.Fill,
+            .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold),
+            .ForeColor = Color.FromArgb(40, 72, 56),
+            .TextAlign = ContentAlignment.MiddleLeft,
+            .AutoEllipsis = True,
+            .Text = "● Checking server: " & DatabaseConfig.GetDisplayEndpoint()
+        }
+
+        serverSettingsButton = New Button With {
+            .Text = "Server Settings",
+            .Dock = DockStyle.Right,
+            .Width = 114,
+            .FlatStyle = FlatStyle.Flat,
+            .BackColor = Color.FromArgb(20, 100, 60),
+            .ForeColor = Color.White,
+            .Font = New Font("Segoe UI", 8.25F, FontStyle.Bold),
+            .Cursor = Cursors.Hand
+        }
+        serverSettingsButton.FlatAppearance.BorderSize = 0
+        AddHandler serverSettingsButton.Click, AddressOf OpenServerSettings_Click
+
+        serverStatusBar.Controls.Add(serverStatusLabel)
+        serverStatusBar.Controls.Add(serverSettingsButton)
+        Me.Controls.Add(serverStatusBar)
+        serverStatusBar.BringToFront()
+        PositionServerSettingsBar()
+    End Sub
+
+    Private Sub PositionServerSettingsBar()
+        If serverStatusBar Is Nothing OrElse serverStatusBar.IsDisposed Then Return
+        Dim barWidth = Math.Min(460, Math.Max(300, ClientSize.Width - 32))
+        serverStatusBar.Size = New Size(barWidth, 38)
+        serverStatusBar.Location = New Point(
+            Math.Max(12, ClientSize.Width - serverStatusBar.Width - 16),
+            Math.Max(12, ClientSize.Height - serverStatusBar.Height - 14))
+        serverStatusBar.BringToFront()
+    End Sub
+
+    Private Sub UpdateServerStatusBadge(isConnected As Boolean)
+        If serverStatusLabel Is Nothing OrElse serverStatusLabel.IsDisposed Then Return
+        Dim endpoint = DatabaseConfig.GetDisplayEndpoint()
+        If isConnected Then
+            serverStatusBar.BackColor = Color.FromArgb(236, 247, 241)
+            serverStatusLabel.ForeColor = Color.FromArgb(20, 108, 64)
+            serverStatusLabel.Text = "● Connected: " & endpoint
+        Else
+            serverStatusBar.BackColor = Color.FromArgb(255, 243, 232)
+            serverStatusLabel.ForeColor = Color.FromArgb(175, 68, 12)
+            serverStatusLabel.Text = "● Offline: " & endpoint
+        End If
+    End Sub
+
+    Private Function TryConnectAndInitializeDatabase(promptToConfigureOnFailure As Boolean) As Boolean
+        Try
+            ReloadConnectionConfig()
+            EnsureDatabase()
+            UpdateServerStatusBadge(True)
+            Return True
         Catch ex As Exception
-            ThemedMessageBox.Show(
-                "Unable to connect to the accounts database. " & ex.Message,
-                "Database unavailable",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning)
+            UpdateServerStatusBadge(False)
+            If promptToConfigureOnFailure Then
+                Dim answer = ThemedMessageBox.Show(
+                    Me,
+                    "Unable to connect to the shared database (" & DatabaseConfig.GetDisplayEndpoint() & ")." & Environment.NewLine &
+                    ex.Message & Environment.NewLine & Environment.NewLine &
+                    "Would you like to open LAN Server Settings now?",
+                    "Database unavailable",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning)
+                If answer = DialogResult.Yes Then
+                    OpenServerSettings_Click(Me, EventArgs.Empty)
+                End If
+            End If
+            Return False
         End Try
+    End Function
+
+    Private Sub OpenServerSettings_Click(sender As Object, e As EventArgs)
+        Using dialog As New DatabaseSettingsDialog()
+            If dialog.ShowDialog(Me) = DialogResult.OK Then
+                TryConnectAndInitializeDatabase(promptToConfigureOnFailure:=False)
+            End If
+        End Using
     End Sub
 
     Private Sub ApplySmoothLoginButtonStyle()
@@ -196,6 +292,11 @@ Public Class Login
     End Sub
 
     Private Sub Login_KeyDown(sender As Object, e As KeyEventArgs) Handles MyBase.KeyDown
+        If e.Control AndAlso e.Shift AndAlso e.KeyCode = Keys.D Then
+            e.SuppressKeyPress = True
+            OpenServerSettings_Click(Me, EventArgs.Empty)
+            Return
+        End If
         If e.KeyCode = Keys.Enter Then
             e.SuppressKeyPress = True
             LoginBtn.PerformClick()
@@ -203,7 +304,10 @@ Public Class Login
     End Sub
 
     Private Sub Login_Shown(sender As Object, e As EventArgs) Handles MyBase.Shown
-        If loginDesignScaled Then Return
+        If loginDesignScaled Then
+            PositionServerSettingsBar()
+            Return
+        End If
 
         'Scale the existing login design to use most of the maximized window.
         Dim widthScale As Single = CSng(ClientSize.Width / 1000.0F)
@@ -215,10 +319,12 @@ Public Class Login
         loginDesignScaled = True
         LayoutPasswordVisibilityIcons()
         CenterLoginDesign()
+        PositionServerSettingsBar()
     End Sub
 
     Private Sub Login_Resize(sender As Object, e As EventArgs) Handles MyBase.Resize
         If loginDesignScaled Then CenterLoginDesign()
+        PositionServerSettingsBar()
     End Sub
 
     Private Sub CenterLoginDesign()
@@ -394,8 +500,10 @@ Public Class Login
             End Select
 
         Catch ex As Exception
+            UpdateServerStatusBadge(False)
             ThemedMessageBox.Show(
-                "Login could not be completed. " & ex.Message,
+                "Login could not be completed. " & ex.Message & Environment.NewLine & Environment.NewLine &
+                "Check the Host PC connection using 'Server Settings' below.",
                 "Login error",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error)
@@ -409,6 +517,7 @@ Public Class Login
                           role As String,
                           page As Form)
 
+        UpdateServerStatusBadge(True)
         CurrentUserID = userId
         CurrentUsername = username
         CurrentFullName = fullName
@@ -431,6 +540,8 @@ Public Class Login
         PasswordField.Clear()
         Me.Show()
         Me.Activate()
+        PositionServerSettingsBar()
+        TryConnectAndInitializeDatabase(promptToConfigureOnFailure:=False)
         UsernameField.Focus()
     End Sub
 
