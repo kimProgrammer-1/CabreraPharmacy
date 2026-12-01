@@ -5979,12 +5979,12 @@ Public Class Admin
                     LoadDashboardStats()
                     LoadSalesTrend(activeTrendPeriod)
                 End If
-            ElseIf inventoryView.Visible AndAlso (inventorySearchBox Is Nothing OrElse Not inventorySearchBox.Focused) Then
+            ElseIf inventoryView.Visible Then
                 If (changes And (SyncChangeMask.Inventory Or SyncChangeMask.Catalog Or SyncChangeMask.Sales Or SyncChangeMask.BatchControls Or SyncChangeMask.Reconnected)) <> SyncChangeMask.None Then
                     LoadInventoryData()
                 End If
-            ElseIf priceManagerView.Visible AndAlso (priceManagerSearchBox Is Nothing OrElse Not priceManagerSearchBox.Focused) Then
-                If (changes And (SyncChangeMask.Catalog Or SyncChangeMask.Reconnected)) <> SyncChangeMask.None Then
+            ElseIf priceManagerView.Visible Then
+                If (changes And (SyncChangeMask.Catalog Or SyncChangeMask.Inventory Or SyncChangeMask.Sales Or SyncChangeMask.Reconnected)) <> SyncChangeMask.None Then
                     LoadPriceManagerData()
                 End If
             ElseIf reportsView.Visible AndAlso activeReportRefreshAction IsNot Nothing Then

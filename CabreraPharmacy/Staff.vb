@@ -5868,24 +5868,19 @@ Public Class Staff
             If transactionView.Visible Then
                 Dim affectsProducts = (changes And (SyncChangeMask.Inventory Or SyncChangeMask.Catalog Or SyncChangeMask.Sales Or SyncChangeMask.BatchControls Or SyncChangeMask.Reconnected)) <> SyncChangeMask.None
                 If affectsProducts Then
-                    If Not searchTextBox.Focused Then
-                        RefreshProductsPreservingSelection()
-                    ElseIf currentProduct IsNot Nothing Then
-                        RefreshSelectedProductInventoryWarnings()
-                    End If
+                    RefreshProductsPreservingSelection()
                 End If
 
                 Dim affectsWholesale = (changes And (SyncChangeMask.Wholesale Or SyncChangeMask.Reconnected)) <> SyncChangeMask.None
-                If affectsWholesale AndAlso isWholesale AndAlso wholesaleCustomerGrid IsNot Nothing AndAlso
-                   (wholesaleCustomerSearchBox Is Nothing OrElse Not wholesaleCustomerSearchBox.Focused) Then
+                If affectsWholesale AndAlso isWholesale AndAlso wholesaleCustomerGrid IsNot Nothing Then
                     RefreshWholesaleCustomersPreservingSelection()
                 End If
             ElseIf restockView.Visible Then
                 Dim affectsRestock = (changes And (SyncChangeMask.Inventory Or SyncChangeMask.Catalog Or SyncChangeMask.Sales Or SyncChangeMask.BatchControls Or SyncChangeMask.Reconnected)) <> SyncChangeMask.None
                 If affectsRestock Then
-                    If restockSelectedProductId <= 0 AndAlso (restockSearchBox Is Nothing OrElse Not restockSearchBox.Focused) Then
+                    If restockSelectedProductId <= 0 Then
                         LoadRestockProducts()
-                    ElseIf restockSelectedProductId > 0 Then
+                    Else
                         RefreshSelectedRestockProductLive()
                     End If
                 End If
@@ -5934,6 +5929,9 @@ Public Class Staff
                         Exit For
                     End If
                 Next
+                currentProduct = products.AsEnumerable().FirstOrDefault(Function(r) Convert.ToInt32(r("ID")) = selectedProductId)
+                RefreshSelectedProductInventoryWarnings()
+                UpdatePrescriptionEntryAvailability()
             End If
         Catch
             ' Ignore transient LAN polling hiccups

@@ -5301,7 +5301,7 @@ Public Class SuperAdmin
                     LoadSalesDashboardStats()
                     LoadDashboardTrend(dashboardTrendPeriod)
                 End If
-            ElseIf pnlAccounts.Visible AndAlso (accountSearchBox Is Nothing OrElse Not accountSearchBox.Focused) Then
+            ElseIf pnlAccounts.Visible Then
                 If (changes And (SyncChangeMask.Users Or SyncChangeMask.Reconnected)) <> SyncChangeMask.None Then
                     LoadAccounts()
                 End If

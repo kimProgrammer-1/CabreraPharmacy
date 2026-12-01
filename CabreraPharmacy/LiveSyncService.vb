@@ -112,36 +112,36 @@ Public NotInheritable Class LiveSyncService
                 conn.Open()
                 EnsureCapabilitiesProbed(conn)
 
-                Dim salesExpr = "(SELECT CONCAT_WS(':', COUNT(*), COALESCE(MAX(sale_id), 0), COALESCE(SUM(total_amount), 0)) FROM pharmacy_sales)"
-                Dim inventoryExpr = "(SELECT CONCAT_WS(':', COUNT(*), COALESCE(MAX(batch_id), 0), COALESCE(SUM(quantity_remaining), 0), COALESCE(SUM(CRC32(CONCAT_WS('|', batch_id, COALESCE(batch_no, ''), COALESCE(DATE_FORMAT(expiry_date, '%Y-%m-%d'), ''), quantity_remaining))), 0)) FROM inventory_batch)"
+                Dim salesExpr = "CAST((SELECT CONCAT_WS(':', COUNT(*), COALESCE(MAX(sale_id), 0), COALESCE(SUM(total_amount), 0)) FROM pharmacy_sales) AS CHAR)"
+                Dim inventoryExpr = "CAST((SELECT CONCAT_WS(':', COUNT(*), COALESCE(MAX(batch_id), 0), COALESCE(SUM(quantity_remaining), 0), COALESCE(SUM(CRC32(CONCAT_WS('|', batch_id, COALESCE(batch_no, ''), COALESCE(DATE_FORMAT(expiry_date, '%Y-%m-%d'), ''), quantity_remaining))), 0)) FROM inventory_batch) AS CHAR)"
 
                 Dim placementExpr = If(hasItemPlacementColumn, "COALESCE(item_placement, '')", "''")
                 Dim productExpr = "(SELECT CONCAT_WS(':', COUNT(*), COALESCE(SUM(CRC32(CONCAT_WS('|', product_ID, category_ID, supplier_ID, COALESCE(brand_name, ''), COALESCE(generic_name, ''), " & placementExpr & ", quantity_per_box, reorder_point, retail_price, wholesale_price_per_box, is_active))), 0)) FROM product)"
                 Dim supplierExpr = If(hasSupplierTable, "(SELECT CONCAT_WS(':', COUNT(*), COALESCE(SUM(is_active), 0)) FROM supplier)", "'0:0'")
                 Dim categoryExpr = If(hasCategoryTable, "(SELECT CONCAT_WS(':', COUNT(*), COALESCE(SUM(is_active), 0)) FROM product_category)", "'0:0'")
-                Dim catalogExpr = "CONCAT_WS('/', " & productExpr & ", " & supplierExpr & ", " & categoryExpr & ")"
+                Dim catalogExpr = "CAST(CONCAT_WS('/', " & productExpr & ", " & supplierExpr & ", " & categoryExpr & ") AS CHAR)"
 
                 Dim wholesaleExpr = If(hasWholesaleTable,
-                    "(SELECT CONCAT_WS(':', COUNT(*), COALESCE(SUM(CRC32(CONCAT_WS('|', client_id, COALESCE(company_name, ''), COALESCE(fda_lto_no, ''), COALESCE(first_name, ''), COALESCE(last_name, ''), COALESCE(contact_no_1, ''), COALESCE(preferred_payment_method, ''), is_active))), 0)) FROM wholesale_clients)",
+                    "CAST((SELECT CONCAT_WS(':', COUNT(*), COALESCE(SUM(CRC32(CONCAT_WS('|', client_id, COALESCE(company_name, ''), COALESCE(fda_lto_no, ''), COALESCE(first_name, ''), COALESCE(last_name, ''), COALESCE(contact_no_1, ''), COALESCE(preferred_payment_method, ''), is_active))), 0)) FROM wholesale_clients) AS CHAR)",
                     "'0:0'")
 
-                Dim usersExpr = "(SELECT CONCAT_WS(':', COUNT(*), COALESCE(SUM(CRC32(CONCAT_WS('|', user_id, COALESCE(username, ''), COALESCE(full_name, ''), COALESCE(staff_initials, ''), COALESCE(role, ''), is_active))), 0)) FROM users)"
+                Dim usersExpr = "CAST((SELECT CONCAT_WS(':', COUNT(*), COALESCE(SUM(CRC32(CONCAT_WS('|', user_id, COALESCE(username, ''), COALESCE(full_name, ''), COALESCE(staff_initials, ''), COALESCE(role, ''), is_active))), 0)) FROM users) AS CHAR)"
 
                 Dim expensesExpr = If(hasExpensesTable,
-                    "(SELECT CONCAT_WS(':', COUNT(*), COALESCE(MAX(expense_id), 0), COALESCE(SUM(amount), 0)) FROM pharmacy_expenses)",
+                    "CAST((SELECT CONCAT_WS(':', COUNT(*), COALESCE(MAX(expense_id), 0), COALESCE(SUM(amount), 0)) FROM pharmacy_expenses) AS CHAR)",
                     "'0:0:0'")
 
                 Dim batchControlExpr = If(hasV001Tables,
-                    "CONCAT_WS('/', " &
+                    "CAST(CONCAT_WS('/', " &
                     "(SELECT CONCAT_WS(':', COUNT(*), COALESCE(SUM(CASE WHEN status = 'Active' THEN quantity ELSE 0 END), 0), COALESCE(SUM(CRC32(CONCAT_WS('|', quarantine_id, status, quantity))), 0)) FROM inventory_batch_quarantines), " &
-                    "(SELECT CONCAT_WS(':', COUNT(*), COALESCE(SUM(CASE WHEN status = 'Pending' THEN quantity ELSE 0 END), 0), COALESCE(SUM(CRC32(CONCAT_WS('|', action_id, status, quantity))), 0)) FROM inventory_batch_actions))",
+                    "(SELECT CONCAT_WS(':', COUNT(*), COALESCE(SUM(CASE WHEN status = 'Pending' THEN quantity ELSE 0 END), 0), COALESCE(SUM(CRC32(CONCAT_WS('|', action_id, status, quantity))), 0)) FROM inventory_batch_actions)) AS CHAR)",
                     "'0/0'")
 
                 Dim userActiveExpr = If(activeUserId > 0,
                     "(SELECT is_active FROM users WHERE user_id = @activeUserId LIMIT 1)",
                     "NULL")
                 Dim userRoleExpr = If(activeUserId > 0,
-                    "(SELECT role FROM users WHERE user_id = @activeUserId LIMIT 1)",
+                    "CAST((SELECT role FROM users WHERE user_id = @activeUserId LIMIT 1) AS CHAR)",
                     "NULL")
 
                 Dim sql = "SELECT " &
@@ -281,6 +281,12 @@ Public NotInheritable Class LiveSyncService
     Private Shared Function SafeString(reader As MySqlDataReader, columnName As String) As String
         Dim ordinal = reader.GetOrdinal(columnName)
         If reader.IsDBNull(ordinal) Then Return String.Empty
-        Return Convert.ToString(reader.GetValue(ordinal))
+        Dim rawValue = reader.GetValue(ordinal)
+        If rawValue Is Nothing OrElse rawValue Is DBNull.Value Then Return String.Empty
+        Dim bytes = TryCast(rawValue, Byte())
+        If bytes IsNot Nothing Then
+            Return System.Text.Encoding.UTF8.GetString(bytes)
+        End If
+        Return Convert.ToString(rawValue, System.Globalization.CultureInfo.InvariantCulture)
     End Function
 End Class

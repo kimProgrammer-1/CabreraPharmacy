@@ -48,13 +48,14 @@ Public Class DatabaseSettingsDialog
             .AutoSize = True,
             .Location = New Point(18, 10)
         })
-        headerPanel.Controls.Add(New Label With {
+        Dim headerSubtitle As New Label With {
             .Text = "Point all 3 devices to the Host PC's shared MySQL server for live sync.",
-            .ForeColor = Color.FromArgb(220, 244, 232),
+            .ForeColor = Color.FromArgb(45, 92, 68),
             .Font = New Font("Segoe UI", 8.5F),
             .AutoSize = True,
             .Location = New Point(19, 36)
-        })
+        }
+        headerPanel.Controls.Add(headerSubtitle)
 
         Dim contentPanel As New Panel With {
             .Dock = DockStyle.Fill,
@@ -234,7 +235,7 @@ Public Class DatabaseSettingsDialog
         closeDialogButton.DialogResult = DialogResult.Cancel
         closeDialogButton.Cursor = Cursors.Hand
 
-        saveButton.Text = "Save & Apply"
+        saveButton.Text = "Save && Apply"
         saveButton.Size = New Size(124, 36)
         saveButton.Location = New Point(374, 13)
         saveButton.FlatStyle = FlatStyle.Flat
