@@ -293,9 +293,11 @@ Public Class Staff
     Public Property IsEmbeddedInSuperAdmin As Boolean = False
     Private liveSyncTimer As System.Windows.Forms.Timer
     Private lastSyncSnapshot As SyncSnapshot
+    Private pendingSyncChanges As SyncChangeMask = SyncChangeMask.None
     Private isSyncPolling As Boolean = False
     Private liveSyncConnected As Boolean = True
     Private liveSyncBadge As Label
+    Private suppressSelectionWarningRefresh As Boolean = False
 
     Private Sub Staff_Load(sender As Object, e As EventArgs) Handles MyBase.Load
         Me.WindowState = FormWindowState.Maximized
@@ -2688,6 +2690,7 @@ Public Class Staff
     End Function
 
     Private Sub resultsGrid_SelectionChanged(sender As Object, e As EventArgs) Handles resultsGrid.SelectionChanged
+        If suppressSelectionWarningRefresh Then Return
         If resultsGrid.SelectedRows.Count = 0 OrElse resultsGrid.CurrentRow Is Nothing OrElse resultsGrid.CurrentRow.IsNewRow Then
             currentProduct = Nothing
             RefreshSelectedProductInventoryWarnings()
@@ -5092,9 +5095,12 @@ Public Class Staff
             Dim insufficientStock = ex.Message.StartsWith("Insufficient Saleable Stock:", StringComparison.OrdinalIgnoreCase) OrElse
                                     ex.Message.IndexOf("Stock changed during checkout", StringComparison.OrdinalIgnoreCase) >= 0
             If insufficientStock Then
-                RefreshProductsPreservingSelection()
+                Try
+                    RefreshProductsPreservingSelection()
+                Catch
+                End Try
             End If
-            ThemedMessageBox.Show("The transaction was not saved, so the cart is still available. " & ex.Message,
+            ThemedMessageBox.Show(Me, "The transaction was not saved, so the cart is still available. " & ex.Message,
                             If(insufficientStock, "Insufficient Saleable Stock", "Checkout failed"),
                             MessageBoxButtons.OK,
                             If(insufficientStock, MessageBoxIcon.Warning, MessageBoxIcon.Error))
@@ -5818,7 +5824,6 @@ Public Class Staff
     Private Async Sub LiveSyncTimer_Tick(sender As Object, e As EventArgs)
         If IsEmbeddedInSuperAdmin Then Return
         If isSyncPolling OrElse Me.IsDisposed OrElse Not Me.Visible Then Return
-        If Me.OwnedForms.Length > 0 OrElse LiveSyncService.HasOpenModalDialog(Me) Then Return
 
         isSyncPolling = True
         Try
@@ -5834,24 +5839,32 @@ Public Class Staff
             If reconnected Then UpdateLiveSyncStatus(True)
 
             If LiveSyncService.ShouldEnforceSessionLogout(snapshot) Then
-                If liveSyncTimer IsNot Nothing Then liveSyncTimer.Stop()
-                ThemedMessageBox.Show(Me, "Your account has been deactivated by an administrator. You will now be signed out.", "Session Ended", MessageBoxButtons.OK, MessageBoxIcon.Warning)
-                Me.Close()
+                If Me.OwnedForms.Length = 0 AndAlso Not LiveSyncService.HasOpenModalDialog(Me) Then
+                    If liveSyncTimer IsNot Nothing Then liveSyncTimer.Stop()
+                    ThemedMessageBox.Show(Me, "Your account has been deactivated by an administrator. You will now be signed out.", "Session Ended", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                    Me.Close()
+                End If
                 Return
             End If
 
             If lastSyncSnapshot Is Nothing Then
                 lastSyncSnapshot = snapshot
-                If reconnected Then ApplyLiveSyncChange(SyncChangeMask.All Or SyncChangeMask.Reconnected)
-                Return
+                If reconnected Then pendingSyncChanges = pendingSyncChanges Or SyncChangeMask.All Or SyncChangeMask.Reconnected
+            Else
+                Dim changes = snapshot.Diff(lastSyncSnapshot)
+                If reconnected Then changes = changes Or SyncChangeMask.Reconnected Or SyncChangeMask.All
+                lastSyncSnapshot = snapshot
+                If changes <> SyncChangeMask.None Then
+                    pendingSyncChanges = pendingSyncChanges Or changes
+                End If
             End If
 
-            Dim changes = snapshot.Diff(lastSyncSnapshot)
-            If reconnected Then changes = changes Or SyncChangeMask.Reconnected Or SyncChangeMask.All
-            lastSyncSnapshot = snapshot
-
-            If changes <> SyncChangeMask.None Then
-                ApplyLiveSyncChange(changes)
+            If pendingSyncChanges <> SyncChangeMask.None Then
+                Dim toApply = pendingSyncChanges
+                pendingSyncChanges = SyncChangeMask.None
+                If Not ApplyLiveSyncChange(toApply) Then
+                    pendingSyncChanges = pendingSyncChanges Or toApply
+                End If
             End If
         Catch
             If liveSyncConnected Then UpdateLiveSyncStatus(False)
@@ -5860,10 +5873,12 @@ Public Class Staff
         End Try
     End Sub
 
-    Public Sub ApplyLiveSyncChange(changes As SyncChangeMask)
-        If Me.IsDisposed OrElse Not Me.IsHandleCreated OrElse changes = SyncChangeMask.None Then Return
-        If checkoutView.Visible OrElse Me.OwnedForms.Length > 0 OrElse LiveSyncService.HasOpenModalDialog(Me) Then Return
+    Public Function ApplyLiveSyncChange(changes As SyncChangeMask) As Boolean
+        If Me.IsDisposed OrElse Not Me.IsHandleCreated Then Return False
+        If changes = SyncChangeMask.None Then Return True
+        If checkoutView.Visible OrElse Me.OwnedForms.Length > 0 OrElse LiveSyncService.HasOpenModalDialog(Me) Then Return False
 
+        LiveSyncService.EnterSilentSync()
         Try
             If transactionView.Visible Then
                 Dim affectsProducts = (changes And (SyncChangeMask.Inventory Or SyncChangeMask.Catalog Or SyncChangeMask.Sales Or SyncChangeMask.BatchControls Or SyncChangeMask.Reconnected)) <> SyncChangeMask.None
@@ -5885,10 +5900,13 @@ Public Class Staff
                     End If
                 End If
             End If
+            Return True
         Catch
-            ' Ignore transient refresh errors during LAN sync
+            Return False
+        Finally
+            LiveSyncService.ExitSilentSync()
         End Try
-    End Sub
+    End Function
 
     Private Sub RefreshProductsPreservingSelection()
         Dim selectedProductId As Integer = 0
@@ -5899,12 +5917,13 @@ Public Class Staff
                                             Convert.ToString(searchFilterCombo.SelectedItem),
                                             "All Categories")
 
-        Try
-            Dim manager As New ProductManager()
-            Dim latest = manager.GetProducts(includeInactive:=False)
-            If latest Is Nothing Then Return
-            products = latest
+        Dim manager As New ProductManager()
+        Dim latest = manager.GetProducts(includeInactive:=False)
+        If latest Is Nothing Then Return
+        products = latest
 
+        suppressSelectionWarningRefresh = True
+        Try
             PopulateCategoryDropdown()
             If searchFilterCombo IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(selectedCategory) Then
                 Dim idx = searchFilterCombo.FindStringExact(selectedCategory)
@@ -5930,12 +5949,13 @@ Public Class Staff
                     End If
                 Next
                 currentProduct = products.AsEnumerable().FirstOrDefault(Function(r) Convert.ToInt32(r("ID")) = selectedProductId)
-                RefreshSelectedProductInventoryWarnings()
-                UpdatePrescriptionEntryAvailability()
             End If
-        Catch
-            ' Ignore transient LAN polling hiccups
+        Finally
+            suppressSelectionWarningRefresh = False
         End Try
+
+        RefreshSelectedProductInventoryWarnings()
+        UpdatePrescriptionEntryAvailability()
     End Sub
 
     Private Sub RefreshWholesaleCustomersPreservingSelection()

@@ -377,9 +377,10 @@ Public Class ExpiryManagementForm
         liveSyncTimer.Start()
     End Sub
 
+    Private pendingSyncChanges As SyncChangeMask = SyncChangeMask.None
+
     Private Async Sub LiveSyncTimer_Tick(sender As Object, e As EventArgs)
         If isSyncPolling OrElse Me.IsDisposed OrElse Not Me.Visible Then Return
-        If LiveSyncService.HasOpenModalDialog(Me) Then Return
 
         isSyncPolling = True
         Try
@@ -393,12 +394,27 @@ Public Class ExpiryManagementForm
 
             Dim changes = snapshot.Diff(lastSyncSnapshot)
             lastSyncSnapshot = snapshot
-            If (changes And (SyncChangeMask.Inventory Or SyncChangeMask.Catalog Or SyncChangeMask.BatchControls Or SyncChangeMask.Sales)) <> SyncChangeMask.None Then
-                LoadBatches()
-                If migrationApplied AndAlso BatchControlRepository.IsAuthorizedUser() Then
-                    LoadQuarantines()
-                    LoadBatchActions()
-                End If
+            If changes <> SyncChangeMask.None Then
+                pendingSyncChanges = pendingSyncChanges Or changes
+            End If
+
+            If pendingSyncChanges = SyncChangeMask.None OrElse LiveSyncService.HasOpenModalDialog(Me) Then Return
+
+            Dim toApply = pendingSyncChanges
+            pendingSyncChanges = SyncChangeMask.None
+            If (toApply And (SyncChangeMask.Inventory Or SyncChangeMask.Catalog Or SyncChangeMask.BatchControls Or SyncChangeMask.Sales)) <> SyncChangeMask.None Then
+                LiveSyncService.EnterSilentSync()
+                Try
+                    LoadBatches()
+                    If migrationApplied AndAlso BatchControlRepository.IsAuthorizedUser() Then
+                        LoadQuarantines()
+                        LoadBatchActions()
+                    End If
+                Catch
+                    pendingSyncChanges = pendingSyncChanges Or toApply
+                Finally
+                    LiveSyncService.ExitSilentSync()
+                End Try
             End If
         Catch
             ' Ignore transient LAN polling hiccups

@@ -84,6 +84,24 @@ Public NotInheritable Class LiveSyncService
     Private Shared hasSupplierTable As Boolean
     Private Shared hasCategoryTable As Boolean
     Private Shared hasWholesaleTable As Boolean
+    Private Shared silentSyncDepth As Integer
+
+    Public Shared ReadOnly Property SuppressErrorDialogs As Boolean
+        Get
+            Return System.Threading.Volatile.Read(silentSyncDepth) > 0
+        End Get
+    End Property
+
+    Public Shared Sub EnterSilentSync()
+        System.Threading.Interlocked.Increment(silentSyncDepth)
+    End Sub
+
+    Public Shared Sub ExitSilentSync()
+        Dim remaining = System.Threading.Interlocked.Decrement(silentSyncDepth)
+        If remaining < 0 Then
+            System.Threading.Interlocked.Exchange(silentSyncDepth, 0)
+        End If
+    End Sub
 
     Private Sub New()
     End Sub
@@ -116,7 +134,7 @@ Public NotInheritable Class LiveSyncService
                 Dim inventoryExpr = "CAST((SELECT CONCAT_WS(':', COUNT(*), COALESCE(MAX(batch_id), 0), COALESCE(SUM(quantity_remaining), 0), COALESCE(SUM(CRC32(CONCAT_WS('|', batch_id, COALESCE(batch_no, ''), COALESCE(DATE_FORMAT(expiry_date, '%Y-%m-%d'), ''), quantity_remaining))), 0)) FROM inventory_batch) AS CHAR)"
 
                 Dim placementExpr = If(hasItemPlacementColumn, "COALESCE(item_placement, '')", "''")
-                Dim productExpr = "(SELECT CONCAT_WS(':', COUNT(*), COALESCE(SUM(CRC32(CONCAT_WS('|', product_ID, category_ID, supplier_ID, COALESCE(brand_name, ''), COALESCE(generic_name, ''), " & placementExpr & ", quantity_per_box, reorder_point, retail_price, wholesale_price_per_box, is_active))), 0)) FROM product)"
+                Dim productExpr = "(SELECT CONCAT_WS(':', COUNT(*), COALESCE(SUM(CRC32(CONCAT_WS('|', product_ID, category_ID, supplier_ID, COALESCE(brand_name, ''), COALESCE(generic_name, ''), COALESCE(CPR_number, ''), COALESCE(dosage_strength, ''), COALESCE(unit_of_measure, ''), COALESCE(manufacturer_name, ''), " & placementExpr & ", quantity_per_box, reorder_point, retail_price, wholesale_price_per_box, is_active))), 0)) FROM product)"
                 Dim supplierExpr = If(hasSupplierTable, "(SELECT CONCAT_WS(':', COUNT(*), COALESCE(SUM(is_active), 0)) FROM supplier)", "'0:0'")
                 Dim categoryExpr = If(hasCategoryTable, "(SELECT CONCAT_WS(':', COUNT(*), COALESCE(SUM(is_active), 0)) FROM product_category)", "'0:0'")
                 Dim catalogExpr = "CAST(CONCAT_WS('/', " & productExpr & ", " & supplierExpr & ", " & categoryExpr & ") AS CHAR)"

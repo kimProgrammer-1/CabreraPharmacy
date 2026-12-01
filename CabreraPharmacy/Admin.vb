@@ -428,6 +428,7 @@ Public Class Admin
     Public Property IsEmbeddedInSuperAdmin As Boolean = False
     Private liveSyncTimer As System.Windows.Forms.Timer
     Private lastSyncSnapshot As SyncSnapshot
+    Private pendingSyncChanges As SyncChangeMask = SyncChangeMask.None
     Private isSyncPolling As Boolean = False
     Private liveSyncConnected As Boolean = True
     Private liveSyncBadge As Label
@@ -3750,15 +3751,18 @@ Public Class Admin
         Return If(unit.EndsWith("s", StringComparison.OrdinalIgnoreCase), unit.ToLowerInvariant(), unit.ToLowerInvariant() & "s")
     End Function
 
-    Private Sub LoadPriceManagerData()
+    Private Sub LoadPriceManagerData(Optional skipDiscountBackfill As Boolean = False)
         Try
-            ApplyWholesaleDiscountRule()
+            If Not skipDiscountBackfill Then
+                ApplyWholesaleDiscountRule()
+            End If
             priceManagerProducts = New ProductManager().GetProducts(includeInactive:=True)
             If priceManagerProducts Is Nothing Then priceManagerProducts = New DataTable()
             LoadPriceManagerCategories()
             PopulatePriceManagerCategoryFilter()
             RenderPriceManagerProducts()
         Catch ex As Exception
+            If LiveSyncService.SuppressErrorDialogs Then Throw
             ThemedMessageBox.Show("Could not load product prices. " & ex.Message, "Price Manager", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
@@ -3766,7 +3770,9 @@ Public Class Admin
     Private Sub ApplyWholesaleDiscountRule()
         Using connection = GetConnection()
             connection.Open()
-            Const query As String = "UPDATE product SET wholesale_price_per_box = ROUND(retail_price * quantity_per_box * 0.90, 2) WHERE retail_price IS NOT NULL AND quantity_per_box > 0"
+            Const query As String = "UPDATE product SET wholesale_price_per_box = ROUND(retail_price * quantity_per_box * 0.90, 2) " &
+                                    "WHERE retail_price IS NOT NULL AND quantity_per_box > 0 " &
+                                    "AND (wholesale_price_per_box IS NULL OR wholesale_price_per_box <> ROUND(retail_price * quantity_per_box * 0.90, 2))"
             Using command As New MySqlCommand(query, connection)
                 command.ExecuteNonQuery()
             End Using
@@ -5927,7 +5933,6 @@ Public Class Admin
     Private Async Sub LiveSyncTimer_Tick(sender As Object, e As EventArgs)
         If IsEmbeddedInSuperAdmin Then Return
         If isSyncPolling OrElse Me.IsDisposed OrElse Not Me.Visible Then Return
-        If Me.OwnedForms.Length > 0 OrElse LiveSyncService.HasOpenModalDialog(Me) Then Return
 
         isSyncPolling = True
         Try
@@ -5943,24 +5948,32 @@ Public Class Admin
             If reconnected Then UpdateLiveSyncStatus(True)
 
             If LiveSyncService.ShouldEnforceSessionLogout(snapshot) Then
-                If liveSyncTimer IsNot Nothing Then liveSyncTimer.Stop()
-                ThemedMessageBox.Show(Me, "Your account has been deactivated by an administrator. You will now be signed out.", "Session Ended", MessageBoxButtons.OK, MessageBoxIcon.Warning)
-                Me.Close()
+                If Me.OwnedForms.Length = 0 AndAlso Not LiveSyncService.HasOpenModalDialog(Me) Then
+                    If liveSyncTimer IsNot Nothing Then liveSyncTimer.Stop()
+                    ThemedMessageBox.Show(Me, "Your account has been deactivated by an administrator. You will now be signed out.", "Session Ended", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                    Me.Close()
+                End If
                 Return
             End If
 
             If lastSyncSnapshot Is Nothing Then
                 lastSyncSnapshot = snapshot
-                If reconnected Then ApplyLiveSyncChange(SyncChangeMask.All Or SyncChangeMask.Reconnected)
-                Return
+                If reconnected Then pendingSyncChanges = pendingSyncChanges Or SyncChangeMask.All Or SyncChangeMask.Reconnected
+            Else
+                Dim changes = snapshot.Diff(lastSyncSnapshot)
+                If reconnected Then changes = changes Or SyncChangeMask.Reconnected Or SyncChangeMask.All
+                lastSyncSnapshot = snapshot
+                If changes <> SyncChangeMask.None Then
+                    pendingSyncChanges = pendingSyncChanges Or changes
+                End If
             End If
 
-            Dim changes = snapshot.Diff(lastSyncSnapshot)
-            If reconnected Then changes = changes Or SyncChangeMask.Reconnected Or SyncChangeMask.All
-            lastSyncSnapshot = snapshot
-
-            If changes <> SyncChangeMask.None Then
-                ApplyLiveSyncChange(changes)
+            If pendingSyncChanges <> SyncChangeMask.None Then
+                Dim toApply = pendingSyncChanges
+                pendingSyncChanges = SyncChangeMask.None
+                If Not ApplyLiveSyncChange(toApply) Then
+                    pendingSyncChanges = pendingSyncChanges Or toApply
+                End If
             End If
         Catch
             If liveSyncConnected Then UpdateLiveSyncStatus(False)
@@ -5969,10 +5982,12 @@ Public Class Admin
         End Try
     End Sub
 
-    Public Sub ApplyLiveSyncChange(changes As SyncChangeMask)
-        If Me.IsDisposed OrElse Not Me.IsHandleCreated OrElse changes = SyncChangeMask.None Then Return
-        If Me.OwnedForms.Length > 0 OrElse LiveSyncService.HasOpenModalDialog(Me) Then Return
+    Public Function ApplyLiveSyncChange(changes As SyncChangeMask) As Boolean
+        If Me.IsDisposed OrElse Not Me.IsHandleCreated Then Return False
+        If changes = SyncChangeMask.None Then Return True
+        If Me.OwnedForms.Length > 0 OrElse LiveSyncService.HasOpenModalDialog(Me) Then Return False
 
+        LiveSyncService.EnterSilentSync()
         Try
             If dashboardView.Visible Then
                 If (changes And (SyncChangeMask.Sales Or SyncChangeMask.Inventory Or SyncChangeMask.Catalog Or SyncChangeMask.Expenses Or SyncChangeMask.BatchControls Or SyncChangeMask.Reconnected)) <> SyncChangeMask.None Then
@@ -5985,17 +6000,20 @@ Public Class Admin
                 End If
             ElseIf priceManagerView.Visible Then
                 If (changes And (SyncChangeMask.Catalog Or SyncChangeMask.Inventory Or SyncChangeMask.Sales Or SyncChangeMask.Reconnected)) <> SyncChangeMask.None Then
-                    LoadPriceManagerData()
+                    LoadPriceManagerData(skipDiscountBackfill:=True)
                 End If
             ElseIf reportsView.Visible AndAlso activeReportRefreshAction IsNot Nothing Then
                 If (changes And activeReportChangeMask) <> SyncChangeMask.None Then
                     activeReportRefreshAction.Invoke()
                 End If
             End If
+            Return True
         Catch
-            ' Ignore transient refresh errors during LAN sync
+            Return False
+        Finally
+            LiveSyncService.ExitSilentSync()
         End Try
-    End Sub
+    End Function
 
     Private Sub Admin_FormClosing(sender As Object, e As FormClosingEventArgs) Handles MyBase.FormClosing
         If liveSyncTimer IsNot Nothing Then

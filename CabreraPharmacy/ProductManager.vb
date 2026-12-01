@@ -103,6 +103,9 @@ Public Class ProductManager
                 End Using
             End Using
         Catch ex As Exception
+            If LiveSyncService.SuppressErrorDialogs Then
+                Throw
+            End If
             MsgBox("Failed to load inventory: " & ex.Message, MsgBoxStyle.Critical, "Read Error")
         End Try
         Return dt

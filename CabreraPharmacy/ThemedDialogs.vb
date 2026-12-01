@@ -32,10 +32,25 @@ Public Module ThemedMessageBox
                               buttons As MessageBoxButtons,
                               icon As MessageBoxIcon,
                               defaultButton As MessageBoxDefaultButton) As DialogResult
+        ' Never pop blocking modal dialogs during background live-sync refreshes.
+        If LiveSyncService.SuppressErrorDialogs Then
+            Return PrimaryResult(buttons)
+        End If
+
         ' Capture the active form before creating the modal dialog. Many validation
         ' alerts call this helper without explicitly passing an owner.
         Dim ownerForm = TryCast(owner, Form)
         If ownerForm Is Nothing Then ownerForm = Form.ActiveForm
+        If ownerForm Is Nothing Then
+            For i As Integer = Application.OpenForms.Count - 1 To 0 Step -1
+                Dim candidate = Application.OpenForms(i)
+                If candidate IsNot Nothing AndAlso Not candidate.IsDisposed AndAlso candidate.Visible AndAlso
+                   Not String.Equals(candidate.Name, "themedDialogDimOverlay", StringComparison.Ordinal) Then
+                    ownerForm = candidate
+                    Exit For
+                End If
+            Next
+        End If
         Dim dialogOwner As IWin32Window = If(owner, ownerForm)
         Dim titleText = If(String.IsNullOrWhiteSpace(caption), "Notice", caption)
         Dim messageText = If(message, String.Empty)
@@ -427,6 +442,7 @@ Public Module ThemedDialogStyler
         Dim originalOwner = ownerHint
         AddHandler dialog.Shown,
             Sub(sender, e)
+                If dialog.IsDisposed OrElse Not dialog.Visible Then Return
                 Dim owner = If(dialog.Owner, originalOwner)
                 If owner Is Nothing OrElse owner Is dialog OrElse owner.IsDisposed OrElse Not owner.Visible Then Return
 
@@ -438,26 +454,36 @@ Public Module ThemedDialogStyler
                     .Bounds = owner.Bounds,
                     .BackColor = Color.Black,
                     .Opacity = 0.36,
-                    .ShowIcon = False
+                    .ShowIcon = False,
+                    .Enabled = False
                 }
                 Dim syncBounds As EventHandler = Sub(syncSender, syncArgs)
                                                      If Not owner.IsDisposed AndAlso Not overlay.IsDisposed Then overlay.Bounds = owner.Bounds
                                                  End Sub
-                AddHandler owner.Move, syncBounds
-                AddHandler owner.Resize, syncBounds
-                AddHandler dialog.FormClosed,
-                    Sub(closeSender, closeArgs)
-                        RemoveHandler owner.Move, syncBounds
-                        RemoveHandler owner.Resize, syncBounds
+                Dim cleanupOverlay As Action =
+                    Sub()
+                        Try
+                            RemoveHandler owner.Move, syncBounds
+                            RemoveHandler owner.Resize, syncBounds
+                        Catch
+                        End Try
                         If Not overlay.IsDisposed Then
-                            overlay.Close()
-                            overlay.Dispose()
+                            Try
+                                overlay.Close()
+                                overlay.Dispose()
+                            Catch
+                            End Try
                         End If
                     End Sub
 
+                AddHandler owner.Move, syncBounds
+                AddHandler owner.Resize, syncBounds
+                AddHandler dialog.FormClosed, Sub(closeSender, closeArgs) cleanupOverlay()
+                AddHandler dialog.Disposed, Sub(disposeSender, disposeArgs) cleanupOverlay()
+
                 overlay.Show(owner)
-                overlay.BringToFront()
                 dialog.BringToFront()
+                dialog.Activate()
             End Sub
     End Sub
 

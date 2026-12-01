@@ -320,6 +320,7 @@ Public Class SuperAdmin
     ' Live Multi-Device Sync
     Private liveSyncTimer As System.Windows.Forms.Timer
     Private lastSyncSnapshot As SyncSnapshot
+    Private pendingSyncChanges As SyncChangeMask = SyncChangeMask.None
     Private isSyncPolling As Boolean = False
     Private liveSyncConnected As Boolean = True
     Private ReadOnly liveSyncBadges As New List(Of Label)()
@@ -5237,7 +5238,6 @@ Public Class SuperAdmin
 
     Private Async Sub LiveSyncTimer_Tick(sender As Object, e As EventArgs)
         If isSyncPolling OrElse Me.IsDisposed OrElse Not Me.Visible Then Return
-        If Me.OwnedForms.Length > 0 OrElse LiveSyncService.HasOpenModalDialog(Me) Then Return
 
         isSyncPolling = True
         Try
@@ -5253,24 +5253,33 @@ Public Class SuperAdmin
             If reconnected Then UpdateAllLiveSyncBadges(True)
 
             If LiveSyncService.ShouldEnforceSessionLogout(snapshot) Then
-                If liveSyncTimer IsNot Nothing Then liveSyncTimer.Stop()
-                ThemedMessageBox.Show(Me, "Your account has been deactivated. You will now be signed out.", "Session Ended", MessageBoxButtons.OK, MessageBoxIcon.Warning)
-                Me.Close()
+                If Me.OwnedForms.Length = 0 AndAlso Not LiveSyncService.HasOpenModalDialog(Me) Then
+                    If liveSyncTimer IsNot Nothing Then liveSyncTimer.Stop()
+                    ThemedMessageBox.Show(Me, "Your account has been deactivated. You will now be signed out.", "Session Ended", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                    Me.Close()
+                End If
                 Return
             End If
 
             If lastSyncSnapshot Is Nothing Then
                 lastSyncSnapshot = snapshot
-                If reconnected Then Await ApplySuperAdminLiveSyncChange(SyncChangeMask.All Or SyncChangeMask.Reconnected)
-                Return
+                If reconnected Then pendingSyncChanges = pendingSyncChanges Or SyncChangeMask.All Or SyncChangeMask.Reconnected
+            Else
+                Dim changes = snapshot.Diff(lastSyncSnapshot)
+                If reconnected Then changes = changes Or SyncChangeMask.Reconnected Or SyncChangeMask.All
+                lastSyncSnapshot = snapshot
+                If changes <> SyncChangeMask.None Then
+                    pendingSyncChanges = pendingSyncChanges Or changes
+                End If
             End If
 
-            Dim changes = snapshot.Diff(lastSyncSnapshot)
-            If reconnected Then changes = changes Or SyncChangeMask.Reconnected Or SyncChangeMask.All
-            lastSyncSnapshot = snapshot
-
-            If changes <> SyncChangeMask.None Then
-                Await ApplySuperAdminLiveSyncChange(changes)
+            If pendingSyncChanges <> SyncChangeMask.None Then
+                Dim toApply = pendingSyncChanges
+                pendingSyncChanges = SyncChangeMask.None
+                Dim applied = Await ApplySuperAdminLiveSyncChange(toApply)
+                If Not applied Then
+                    pendingSyncChanges = pendingSyncChanges Or toApply
+                End If
             End If
         Catch
             If liveSyncConnected Then UpdateAllLiveSyncBadges(False)
@@ -5279,23 +5288,23 @@ Public Class SuperAdmin
         End Try
     End Sub
 
-    Private Async Function ApplySuperAdminLiveSyncChange(changes As SyncChangeMask) As Task
-        If Me.IsDisposed OrElse Not Me.IsHandleCreated OrElse changes = SyncChangeMask.None Then Return
-        If Me.OwnedForms.Length > 0 OrElse LiveSyncService.HasOpenModalDialog(Me) Then Return
+    Private Async Function ApplySuperAdminLiveSyncChange(changes As SyncChangeMask) As Task(Of Boolean)
+        If Me.IsDisposed OrElse Not Me.IsHandleCreated Then Return False
+        If changes = SyncChangeMask.None Then Return True
+        If Me.OwnedForms.Length > 0 OrElse LiveSyncService.HasOpenModalDialog(Me) Then Return False
 
+        If embeddedAdminHost IsNot Nothing AndAlso embeddedAdminHost.Visible AndAlso
+           embeddedAdminForm IsNot Nothing AndAlso Not embeddedAdminForm.IsDisposed Then
+            Return embeddedAdminForm.ApplyLiveSyncChange(changes)
+        End If
+
+        If embeddedStaffHost IsNot Nothing AndAlso embeddedStaffHost.Visible AndAlso
+           embeddedStaffForm IsNot Nothing AndAlso Not embeddedStaffForm.IsDisposed Then
+            Return embeddedStaffForm.ApplyLiveSyncChange(changes)
+        End If
+
+        LiveSyncService.EnterSilentSync()
         Try
-            If embeddedAdminHost IsNot Nothing AndAlso embeddedAdminHost.Visible AndAlso
-               embeddedAdminForm IsNot Nothing AndAlso Not embeddedAdminForm.IsDisposed Then
-                embeddedAdminForm.ApplyLiveSyncChange(changes)
-                Return
-            End If
-
-            If embeddedStaffHost IsNot Nothing AndAlso embeddedStaffHost.Visible AndAlso
-               embeddedStaffForm IsNot Nothing AndAlso Not embeddedStaffForm.IsDisposed Then
-                embeddedStaffForm.ApplyLiveSyncChange(changes)
-                Return
-            End If
-
             If pnlDashboard.Visible Then
                 If (changes And (SyncChangeMask.Sales Or SyncChangeMask.Inventory Or SyncChangeMask.Catalog Or SyncChangeMask.Expenses Or SyncChangeMask.BatchControls Or SyncChangeMask.Reconnected)) <> SyncChangeMask.None Then
                     LoadSalesDashboardStats()
@@ -5314,8 +5323,11 @@ Public Class SuperAdmin
                     Await activeBuiltInReportReload.Invoke()
                 End If
             End If
+            Return True
         Catch
-            ' Ignore transient refresh errors during LAN sync
+            Return False
+        Finally
+            LiveSyncService.ExitSilentSync()
         End Try
     End Function
 
