@@ -71,8 +71,8 @@ Public Class ProductManager
                                   "p.generic_name AS 'Generic Name', " &
                                   "p.CPR_number AS 'CPR Number', " &
                                   "p.quantity_per_box AS 'Qty/Box', " &
-                                  "COALESCE((SELECT SUM(pb.quantity_remaining) FROM inventory_batch pb WHERE pb.product_ID = p.product_ID), 0) AS 'Stock Quantity', " &
-                                  "(SELECT MIN(pb.expiry_date) FROM inventory_batch pb WHERE pb.product_ID = p.product_ID AND pb.quantity_remaining > 0) AS 'Expiry Date', " &
+                                  "COALESCE(ib.total_stock, 0) AS 'Stock Quantity', " &
+                                  "ib.earliest_expiry AS 'Expiry Date', " &
                                   "p.reorder_point AS 'Reorder Point', " &
                                   "p.retail_price AS 'Retail Price', " &
                                   "p.wholesale_price_per_box AS 'Wholesale Price', " &
@@ -85,7 +85,14 @@ Public Class ProductManager
                                   "FROM product p " &
                                   "INNER JOIN product_category c ON p.category_ID = c.category_ID " &
                                   "LEFT JOIN product_category parent ON c.parent_category_id = parent.category_ID " &
-                                  "INNER JOIN supplier s ON p.supplier_ID = s.supplier_ID"
+                                  "INNER JOIN supplier s ON p.supplier_ID = s.supplier_ID " &
+                                  "LEFT JOIN ( " &
+                                  "    SELECT product_ID, " &
+                                  "           SUM(quantity_remaining) AS total_stock, " &
+                                  "           MIN(CASE WHEN quantity_remaining > 0 THEN expiry_date END) AS earliest_expiry " &
+                                  "    FROM inventory_batch " &
+                                  "    GROUP BY product_ID " &
+                                  ") ib ON ib.product_ID = p.product_ID"
 
                 Dim conditions As New List(Of String)
                 If Not includeInactive Then conditions.Add("p.is_active = 1")
@@ -109,6 +116,45 @@ Public Class ProductManager
             MsgBox("Failed to load inventory: " & ex.Message, MsgBoxStyle.Critical, "Read Error")
         End Try
         Return dt
+    End Function
+
+    Public Function GetDashboardInventoryMetrics(nearExpiryDays As Integer) As DashboardInventoryMetrics
+        Dim metrics As New DashboardInventoryMetrics()
+        Dim safeDays = Math.Max(1, nearExpiryDays)
+
+        Using conn = GetConnection()
+            conn.Open()
+            Const query As String =
+                "SELECT " &
+                "    COUNT(*) AS total_products, " &
+                "    COALESCE(SUM(CASE WHEN COALESCE(ib.total_stock, 0) <= COALESCE(p.reorder_point, 0) THEN 1 ELSE 0 END), 0) AS low_stock_count, " &
+                "    COALESCE(SUM(CASE WHEN ib.earliest_expiry IS NOT NULL AND ib.earliest_expiry <= CURDATE() THEN 1 ELSE 0 END), 0) AS expired_count, " &
+                "    COALESCE(SUM(CASE WHEN ib.earliest_expiry IS NOT NULL AND ib.earliest_expiry > CURDATE() AND ib.earliest_expiry <= DATE_ADD(CURDATE(), INTERVAL @nearDays DAY) THEN 1 ELSE 0 END), 0) AS near_expiry_count " &
+                "FROM product p " &
+                "INNER JOIN product_category c ON p.category_ID = c.category_ID " &
+                "INNER JOIN supplier s ON p.supplier_ID = s.supplier_ID " &
+                "LEFT JOIN ( " &
+                "    SELECT product_ID, " &
+                "           SUM(quantity_remaining) AS total_stock, " &
+                "           MIN(CASE WHEN quantity_remaining > 0 THEN expiry_date END) AS earliest_expiry " &
+                "    FROM inventory_batch " &
+                "    GROUP BY product_ID " &
+                ") ib ON ib.product_ID = p.product_ID"
+
+            Using cmd As New MySqlCommand(query, conn)
+                cmd.Parameters.AddWithValue("@nearDays", safeDays)
+                Using reader = cmd.ExecuteReader()
+                    If reader.Read() Then
+                        metrics.TotalProducts = If(reader.IsDBNull(0), 0, Convert.ToInt32(reader.GetValue(0)))
+                        metrics.LowStockCount = If(reader.IsDBNull(1), 0, Convert.ToInt32(reader.GetValue(1)))
+                        metrics.ExpiredCount = If(reader.IsDBNull(2), 0, Convert.ToInt32(reader.GetValue(2)))
+                        metrics.NearExpiryCount = If(reader.IsDBNull(3), 0, Convert.ToInt32(reader.GetValue(3)))
+                    End If
+                End Using
+            End Using
+        End Using
+
+        Return metrics
     End Function
 
     Public Function GetStaffInventorySummary(productId As Integer, nearExpiryDays As Integer) As DataTable
@@ -348,4 +394,11 @@ Public Class ProductManager
         End Using
     End Function
 
+End Class
+
+Public Class DashboardInventoryMetrics
+    Public Property TotalProducts As Integer
+    Public Property LowStockCount As Integer
+    Public Property ExpiredCount As Integer
+    Public Property NearExpiryCount As Integer
 End Class

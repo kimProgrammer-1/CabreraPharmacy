@@ -355,6 +355,13 @@ Public Class Admin
     Private inventorySearchBox As TextBox
     Private inventoryCountLabel As Label
     Private inventoryShowingLabel As Label
+    Private Const InventoryPageSize As Integer = 100
+    Private inventoryCurrentPage As Integer = 1
+    Private inventoryTotalPages As Integer = 1
+    Private inventoryPrevPageButton As Button
+    Private inventoryNextPageButton As Button
+    Private inventoryPageInfoLabel As Label
+    Private inventorySearchDebounceTimer As System.Windows.Forms.Timer
     Private inventoryFilterButtons As New Dictionary(Of String, Button)(StringComparer.OrdinalIgnoreCase)
     Private inventoryActiveFilter As String = "All"
     Private inventoryParentFilterButtons As New Dictionary(Of String, Button)(StringComparer.OrdinalIgnoreCase)
@@ -365,6 +372,14 @@ Public Class Admin
     Private priceManagerCountLabel As Label
     Private priceManagerCategoryFilter As ComboBox
     Private priceManagerProductList As FlowLayoutPanel
+    Private Const PriceManagerPageSize As Integer = 40
+    Private priceManagerCurrentPage As Integer = 1
+    Private priceManagerTotalPages As Integer = 1
+    Private priceManagerPrevPageButton As Button
+    Private priceManagerNextPageButton As Button
+    Private priceManagerPageInfoLabel As Label
+    Private priceManagerPageShowingLabel As Label
+    Private priceManagerSearchDebounceTimer As System.Windows.Forms.Timer
     Private priceManagerSelectedParentCategory As String = "All"
     Private priceManagerUpdatingCategoryFilter As Boolean
     Private priceManagerParentFilterButtons As Dictionary(Of String, Button)
@@ -2476,32 +2491,22 @@ Public Class Admin
         End Try
 
         Try
-            Dim products = New ProductManager().GetProducts(includeInactive:=True)
-            If products Is Nothing Then products = New DataTable()
+            Dim nearDays = ExpiryMonitorSettings.LoadNearExpiryDays()
+            Dim metrics = New ProductManager().GetDashboardInventoryMetrics(nearDays)
 
-            Dim lowStockCount As Integer = 0
-            Dim expiredCount As Integer = 0
-            Dim nearExpiryCount As Integer = 0
-
-            For Each row As DataRow In products.Rows
-                Dim status = GetInventoryStatus(row)
-                If status.IsLowStock Then lowStockCount += 1
-                If status.IsExpired Then expiredCount += 1
-                If status.IsNearExpiry Then nearExpiryCount += 1
-            Next
-
-            card4Value.Text = products.Rows.Count.ToString()
+            card4Value.Text = metrics.TotalProducts.ToString()
             card4Footer.Text = "All Categories"
-            card5Value.Text = lowStockCount.ToString()
+            card5Value.Text = metrics.LowStockCount.ToString()
             card5Footer.Text = "Need reordering"
-            card6Value.Text = expiredCount.ToString()
+            card6Value.Text = metrics.ExpiredCount.ToString()
             card6Footer.Text = "Requires disposal"
-            card7Value.Text = nearExpiryCount.ToString()
-            card7Footer.Text = "Expires within " & ExpiryMonitorSettings.LoadNearExpiryDays().ToString(CultureInfo.InvariantCulture) & " days"
-            dashboardLowStock = lowStockCount
-            dashboardExpired = expiredCount
-            dashboardNearExpiry = nearExpiryCount
+            card7Value.Text = metrics.NearExpiryCount.ToString()
+            card7Footer.Text = "Expires within " & nearDays.ToString(CultureInfo.InvariantCulture) & " days"
+            dashboardLowStock = metrics.LowStockCount
+            dashboardExpired = metrics.ExpiredCount
+            dashboardNearExpiry = metrics.NearExpiryCount
         Catch ex As Exception
+            If LiveSyncService.SuppressErrorDialogs Then Throw
             ThemedMessageBox.Show("Could not load inventory totals. " & ex.Message, "Inventory dashboard", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
 
@@ -2527,12 +2532,14 @@ Public Class Admin
             inventoryRows = prodManager.GetProducts()
             If inventoryRows Is Nothing Then inventoryRows = New DataTable()
             If Not inventoryRows.Columns.Contains("Status") Then inventoryRows.Columns.Add("Status", GetType(String))
+            Dim nearExpiryCutoff = Date.Today.AddDays(ExpiryMonitorSettings.LoadNearExpiryDays())
             For Each row As DataRow In inventoryRows.Rows
-                row("Status") = GetInventoryStatus(row).Label
+                row("Status") = GetInventoryStatus(row, nearExpiryCutoff).Label
             Next
             ApplyInventoryFilters()
 
         Catch ex As Exception
+            If LiveSyncService.SuppressErrorDialogs Then Throw
             ThemedMessageBox.Show("Failed to load inventory: " & ex.Message, "Database Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
@@ -3176,6 +3183,7 @@ Public Class Admin
         dgvInventory.DefaultCellStyle.Padding = New Padding(12, 0, 8, 0)
         dgvInventory.RowTemplate.Height = 42
         dgvInventory.RowTemplate.MinimumHeight = 42
+        EnableDoubleBuffering(dgvInventory)
         AddHandler dgvInventory.DataBindingComplete, AddressOf InventoryGrid_DataBindingComplete
         AddHandler dgvInventory.CellFormatting, AddressOf InventoryGrid_CellFormatting
         AddHandler dgvInventory.CellPainting, AddressOf InventoryGrid_CellPainting
@@ -3184,15 +3192,69 @@ Public Class Admin
         layout.Controls.Add(toolbar, 0, 0)
         Dim tableWrap As New Panel With {.Dock = DockStyle.Fill, .BackColor = Color.White, .Margin = Padding.Empty}
         tableWrap.Controls.Add(dgvInventory)
+        Dim inventoryFooterPanel As New Panel With {
+            .Dock = DockStyle.Fill,
+            .BackColor = Color.White,
+            .Margin = Padding.Empty,
+            .Padding = New Padding(0, 2, 0, 0)
+        }
         inventoryShowingLabel = New Label With {
-        .Dock = DockStyle.Fill,
-        .Font = New Font("Segoe UI", 8.5F),
-        .ForeColor = Color.FromArgb(95, 108, 121),
-        .TextAlign = ContentAlignment.MiddleLeft
-    }
+            .Dock = DockStyle.Fill,
+            .Font = New Font("Segoe UI", 8.5F),
+            .ForeColor = Color.FromArgb(95, 108, 121),
+            .TextAlign = ContentAlignment.MiddleLeft
+        }
+        Dim inventoryPager As New FlowLayoutPanel With {
+            .Dock = DockStyle.Right,
+            .AutoSize = True,
+            .WrapContents = False,
+            .FlowDirection = FlowDirection.LeftToRight,
+            .BackColor = Color.White,
+            .Padding = New Padding(0, 2, 0, 0),
+            .Margin = Padding.Empty
+        }
+        inventoryPrevPageButton = CreatePaginationButton("◀ Prev")
+        inventoryPageInfoLabel = New Label With {
+            .Text = "Page 1 of 1",
+            .AutoSize = True,
+            .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold),
+            .ForeColor = Color.FromArgb(55, 68, 80),
+            .Padding = New Padding(8, 6, 8, 0),
+            .Margin = Padding.Empty
+        }
+        inventoryNextPageButton = CreatePaginationButton("Next ▶")
+        inventoryPager.Controls.Add(inventoryPrevPageButton)
+        inventoryPager.Controls.Add(inventoryPageInfoLabel)
+        inventoryPager.Controls.Add(inventoryNextPageButton)
+        inventoryFooterPanel.Controls.Add(inventoryShowingLabel)
+        inventoryFooterPanel.Controls.Add(inventoryPager)
+
+        AddHandler inventoryPrevPageButton.Click,
+            Sub(sender, e)
+                If inventoryCurrentPage > 1 Then
+                    inventoryCurrentPage -= 1
+                    ApplyInventoryFilters()
+                End If
+            End Sub
+        AddHandler inventoryNextPageButton.Click,
+            Sub(sender, e)
+                If inventoryCurrentPage < inventoryTotalPages Then
+                    inventoryCurrentPage += 1
+                    ApplyInventoryFilters()
+                End If
+            End Sub
+
+        inventorySearchDebounceTimer = New System.Windows.Forms.Timer With {.Interval = 220}
+        AddHandler inventorySearchDebounceTimer.Tick,
+            Sub(sender, e)
+                inventorySearchDebounceTimer.Stop()
+                inventoryCurrentPage = 1
+                ApplyInventoryFilters()
+            End Sub
+
         listLayout.Controls.Add(listHeader, 0, 0)
         listLayout.Controls.Add(tableWrap, 0, 1)
-        listLayout.Controls.Add(inventoryShowingLabel, 0, 2)
+        listLayout.Controls.Add(inventoryFooterPanel, 0, 2)
         gridCard.Controls.Add(listLayout)
         layout.Controls.Add(gridCard, 0, 1)
         inventoryView.Controls.Clear()
@@ -3547,6 +3609,7 @@ Public Class Admin
     End Sub
 
     Private Sub SetInventoryParentFilter(parentName As String)
+        inventorySearchDebounceTimer?.Stop()
         inventorySelectedParentCategory = If(String.IsNullOrWhiteSpace(parentName), "All", parentName)
         For Each entry In inventoryParentFilterButtons
             Dim active = String.Equals(entry.Key, inventorySelectedParentCategory, StringComparison.OrdinalIgnoreCase)
@@ -3555,14 +3618,22 @@ Public Class Admin
             entry.Value.FlatAppearance.BorderSize = 0
             entry.Value.FlatAppearance.MouseOverBackColor = If(active, Color.FromArgb(24, 132, 82), Color.FromArgb(222, 240, 230))
         Next
+        inventoryCurrentPage = 1
         ApplyInventoryFilters()
     End Sub
 
     Private Sub InventorySearchBox_TextChanged(sender As Object, e As EventArgs)
-        ApplyInventoryFilters()
+        If inventorySearchDebounceTimer IsNot Nothing Then
+            inventorySearchDebounceTimer.Stop()
+            inventorySearchDebounceTimer.Start()
+        Else
+            inventoryCurrentPage = 1
+            ApplyInventoryFilters()
+        End If
     End Sub
 
     Private Sub SetInventoryFilter(filterName As String)
+        inventorySearchDebounceTimer?.Stop()
         inventoryActiveFilter = If(String.IsNullOrWhiteSpace(filterName), "All", filterName)
         For Each entry In inventoryFilterButtons
             Dim active = String.Equals(entry.Key, inventoryActiveFilter, StringComparison.OrdinalIgnoreCase)
@@ -3571,59 +3642,129 @@ Public Class Admin
             entry.Value.FlatAppearance.BorderSize = 0
             entry.Value.FlatAppearance.MouseOverBackColor = If(active, Color.FromArgb(24, 132, 82), Color.FromArgb(222, 240, 230))
         Next
+        inventoryCurrentPage = 1
         ApplyInventoryFilters()
     End Sub
 
     Private Sub ApplyInventoryFilters()
         If inventoryRows Is Nothing OrElse Not inventoryRows.Columns.Contains("Status") Then Return
-        Dim visibleRows = inventoryRows.Clone()
+
         Dim search = If(inventorySearchBox Is Nothing, String.Empty, inventorySearchBox.Text.Trim())
+        Dim hasSearch = search.Length > 0
+        Dim filterByStatus = Not String.Equals(inventoryActiveFilter, "All", StringComparison.OrdinalIgnoreCase)
+        Dim filterByParent = inventorySelectedParentCategory <> "All" AndAlso inventoryRows.Columns.Contains("Parent Category")
+        Dim hasPlacementColumn = inventoryRows.Columns.Contains("Item Placement")
+        Dim nearExpiryCutoff = Date.Today.AddDays(ExpiryMonitorSettings.LoadNearExpiryDays())
+
+        Dim matchedRows As New List(Of DataRow)()
         For Each row As DataRow In inventoryRows.Rows
-            Dim status = GetInventoryStatus(row)
-            Dim includeByStatus = True
-            Select Case inventoryActiveFilter
-                Case "Low Stock"
-                    includeByStatus = status.IsLowStock
-                Case "Near Expiry"
-                    includeByStatus = status.IsNearExpiry
-                Case "Expired"
-                    includeByStatus = status.IsExpired
-                Case "In Stock"
-                    includeByStatus = status.IsInStock
-            End Select
+            If filterByParent AndAlso
+               Not String.Equals(Convert.ToString(row("Parent Category")), inventorySelectedParentCategory, StringComparison.OrdinalIgnoreCase) Then
+                Continue For
+            End If
 
-            Dim placementText = If(inventoryRows.Columns.Contains("Item Placement") AndAlso Not row.IsNull("Item Placement"), Convert.ToString(row("Item Placement")), String.Empty)
-            Dim includeBySearch = search.Length = 0 OrElse
-                Convert.ToString(row("ID")).IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 OrElse
-                placementText.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 OrElse
-                Convert.ToString(row("Category")).IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 OrElse
-                Convert.ToString(row("Brand Name")).IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 OrElse
-                Convert.ToString(row("Generic Name")).IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 OrElse
-                Convert.ToString(row("Status")).IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0
+            If filterByStatus Then
+                Dim status = GetInventoryStatus(row, nearExpiryCutoff)
+                Dim includeByStatus = True
+                Select Case inventoryActiveFilter
+                    Case "Low Stock"
+                        includeByStatus = status.IsLowStock
+                    Case "Near Expiry"
+                        includeByStatus = status.IsNearExpiry
+                    Case "Expired"
+                        includeByStatus = status.IsExpired
+                    Case "In Stock"
+                        includeByStatus = status.IsInStock
+                End Select
+                If Not includeByStatus Then Continue For
+            End If
 
-            Dim includeByParent = inventorySelectedParentCategory = "All" OrElse
-                (inventoryRows.Columns.Contains("Parent Category") AndAlso
-                 String.Equals(Convert.ToString(row("Parent Category")), inventorySelectedParentCategory, StringComparison.OrdinalIgnoreCase))
+            If hasSearch Then
+                Dim placementText = If(hasPlacementColumn AndAlso Not row.IsNull("Item Placement"), Convert.ToString(row("Item Placement")), String.Empty)
+                Dim includeBySearch =
+                    Convert.ToString(row("ID")).IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 OrElse
+                    placementText.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 OrElse
+                    Convert.ToString(row("Category")).IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 OrElse
+                    Convert.ToString(row("Brand Name")).IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 OrElse
+                    Convert.ToString(row("Generic Name")).IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 OrElse
+                    Convert.ToString(row("Status")).IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0
+                If Not includeBySearch Then Continue For
+            End If
 
-            If includeByStatus AndAlso includeByParent AndAlso includeBySearch Then visibleRows.ImportRow(row)
+            matchedRows.Add(row)
         Next
+
+        Dim totalMatching = matchedRows.Count
+        inventoryTotalPages = Math.Max(1, CInt(Math.Ceiling(totalMatching / CDbl(InventoryPageSize))))
+        If inventoryCurrentPage < 1 Then inventoryCurrentPage = 1
+        If inventoryCurrentPage > inventoryTotalPages Then inventoryCurrentPage = inventoryTotalPages
+
+        Dim startIndex = (inventoryCurrentPage - 1) * InventoryPageSize
+        Dim endIndex = Math.Min(totalMatching, startIndex + InventoryPageSize)
+
+        Dim visibleRows = inventoryRows.Clone()
+        For i As Integer = startIndex To endIndex - 1
+            visibleRows.ImportRow(matchedRows(i))
+        Next
+
         dgvInventory.DataSource = visibleRows
-        If inventoryCountLabel IsNot Nothing Then inventoryCountLabel.Text = "(" & visibleRows.Rows.Count.ToString() & " of " & inventoryRows.Rows.Count.ToString() & " products)"
-        If inventoryShowingLabel IsNot Nothing Then
-            inventoryShowingLabel.Text = If(visibleRows.Rows.Count = 0,
-                "No matching products",
-                "Showing " & visibleRows.Rows.Count.ToString() & " of " & inventoryRows.Rows.Count.ToString() & " products")
+        If inventoryCountLabel IsNot Nothing Then
+            inventoryCountLabel.Text = "(" & totalMatching.ToString("N0") & " of " & inventoryRows.Rows.Count.ToString("N0") & " products)"
         End If
+        If inventoryShowingLabel IsNot Nothing Then
+            inventoryShowingLabel.Text = If(totalMatching = 0,
+                "No matching products",
+                "Showing " & (startIndex + 1).ToString("N0") & "–" & endIndex.ToString("N0") & " of " & totalMatching.ToString("N0") & " matching (" & inventoryRows.Rows.Count.ToString("N0") & " total)")
+        End If
+        If inventoryPageInfoLabel IsNot Nothing Then
+            inventoryPageInfoLabel.Text = "Page " & inventoryCurrentPage.ToString("N0") & " of " & inventoryTotalPages.ToString("N0")
+        End If
+        If inventoryPrevPageButton IsNot Nothing Then inventoryPrevPageButton.Enabled = (inventoryCurrentPage > 1)
+        If inventoryNextPageButton IsNot Nothing Then inventoryNextPageButton.Enabled = (inventoryCurrentPage < inventoryTotalPages)
     End Sub
 
-    Private Function GetInventoryStatus(row As DataRow) As InventoryStatusInfo
+    Private Shared Sub EnableDoubleBuffering(ctrl As Control)
+        If ctrl Is Nothing Then Return
+        Try
+            Dim prop = GetType(Control).GetProperty("DoubleBuffered", Reflection.BindingFlags.Instance Or Reflection.BindingFlags.NonPublic)
+            If prop IsNot Nothing Then prop.SetValue(ctrl, True, Nothing)
+        Catch
+        End Try
+    End Sub
+
+    Private Function CreatePaginationButton(caption As String) As Button
+        Dim btn As New Button With {
+            .Text = caption,
+            .Size = New Size(78, 28),
+            .FlatStyle = FlatStyle.Flat,
+            .BackColor = Color.FromArgb(235, 246, 240),
+            .ForeColor = darkGreen,
+            .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold),
+            .Margin = New Padding(0),
+            .UseVisualStyleBackColor = False,
+            .Cursor = Cursors.Hand
+        }
+        btn.FlatAppearance.BorderSize = 1
+        btn.FlatAppearance.BorderColor = Color.FromArgb(204, 228, 214)
+        btn.FlatAppearance.MouseOverBackColor = Color.FromArgb(218, 240, 229)
+        btn.FlatAppearance.MouseDownBackColor = Color.FromArgb(196, 232, 214)
+        AddHandler btn.EnabledChanged,
+            Sub(s, e)
+                btn.BackColor = If(btn.Enabled, Color.FromArgb(235, 246, 240), Color.FromArgb(245, 247, 248))
+                btn.ForeColor = If(btn.Enabled, darkGreen, Color.FromArgb(160, 170, 178))
+            End Sub
+        Return btn
+    End Function
+
+    Private Function GetInventoryStatus(row As DataRow, Optional nearExpiryCutoff As Date? = Nothing) As InventoryStatusInfo
         Dim stock = If(row.IsNull("Stock Quantity"), 0, Convert.ToInt32(row("Stock Quantity")))
         Dim reorderPoint = If(row.IsNull("Reorder Point"), 0, Convert.ToInt32(row("Reorder Point")))
         Dim isLowStock = stock <= reorderPoint
         Dim expiry As DateTime? = Nothing
         If Not row.IsNull("Expiry Date") Then expiry = Convert.ToDateTime(row("Expiry Date")).Date
+        Dim cutoff = If(nearExpiryCutoff.HasValue, nearExpiryCutoff.Value, Date.Today.AddDays(ExpiryMonitorSettings.LoadNearExpiryDays()))
         Dim isExpired = expiry.HasValue AndAlso expiry.Value <= Date.Today
-        Dim isNearExpiry = expiry.HasValue AndAlso Not isExpired AndAlso expiry.Value <= Date.Today.AddDays(ExpiryMonitorSettings.LoadNearExpiryDays())
+        Dim isNearExpiry = expiry.HasValue AndAlso Not isExpired AndAlso expiry.Value <= cutoff
         Dim labels As New List(Of String)
         If row.Table.Columns.Contains("Active") AndAlso Not row.IsNull("Active") AndAlso Not Convert.ToBoolean(row("Active")) Then labels.Add("Inactive")
         If isExpired Then labels.Add("Expired")
@@ -3662,10 +3803,6 @@ Public Class Admin
         If dgvInventory.Columns.Contains("Status") Then dgvInventory.Columns("Status").FillWeight = 95
         dgvInventory.RowTemplate.Height = 42
         dgvInventory.RowTemplate.MinimumHeight = 42
-        For Each row As DataGridViewRow In dgvInventory.Rows
-            row.Height = 42
-            row.MinimumHeight = 42
-        Next
     End Sub
 
     Private Sub InventoryGrid_CellFormatting(sender As Object, e As DataGridViewCellFormattingEventArgs)
@@ -3892,16 +4029,94 @@ Public Class Admin
         layoutProductSearch()
 
         priceManagerProductList = New FlowLayoutPanel With {.Dock = DockStyle.Fill, .AutoScroll = True, .FlowDirection = FlowDirection.TopDown, .WrapContents = False, .BackColor = Color.White, .Padding = New Padding(0, 4, 4, 0), .Margin = Padding.Empty}
+        EnableDoubleBuffering(priceManagerProductList)
+
+        Dim priceManagerFooter As New Panel With {
+            .Dock = DockStyle.Bottom,
+            .Height = 40,
+            .BackColor = Color.White,
+            .Padding = New Padding(0, 4, 0, 0),
+            .Margin = Padding.Empty
+        }
+        priceManagerPageShowingLabel = New Label With {
+            .Dock = DockStyle.Fill,
+            .Font = New Font("Segoe UI", 8.5F),
+            .ForeColor = Color.FromArgb(95, 108, 121),
+            .TextAlign = ContentAlignment.MiddleLeft
+        }
+        Dim priceManagerPager As New FlowLayoutPanel With {
+            .Dock = DockStyle.Right,
+            .AutoSize = True,
+            .WrapContents = False,
+            .FlowDirection = FlowDirection.LeftToRight,
+            .BackColor = Color.White,
+            .Padding = New Padding(0, 3, 0, 0),
+            .Margin = Padding.Empty
+        }
+        priceManagerPrevPageButton = CreatePaginationButton("◀ Prev")
+        priceManagerPageInfoLabel = New Label With {
+            .Text = "Page 1 of 1",
+            .AutoSize = True,
+            .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold),
+            .ForeColor = Color.FromArgb(55, 68, 80),
+            .Padding = New Padding(8, 6, 8, 0),
+            .Margin = Padding.Empty
+        }
+        priceManagerNextPageButton = CreatePaginationButton("Next ▶")
+        priceManagerPager.Controls.Add(priceManagerPrevPageButton)
+        priceManagerPager.Controls.Add(priceManagerPageInfoLabel)
+        priceManagerPager.Controls.Add(priceManagerNextPageButton)
+        priceManagerFooter.Controls.Add(priceManagerPageShowingLabel)
+        priceManagerFooter.Controls.Add(priceManagerPager)
+        priceManagerFooter.Controls.Add(New Panel With {.Dock = DockStyle.Top, .Height = 1, .BackColor = Color.FromArgb(230, 236, 232)})
+
+        AddHandler priceManagerPrevPageButton.Click,
+            Sub(sender, e)
+                If priceManagerCurrentPage > 1 Then
+                    priceManagerCurrentPage -= 1
+                    RenderPriceManagerProducts(resetScroll:=True)
+                End If
+            End Sub
+        AddHandler priceManagerNextPageButton.Click,
+            Sub(sender, e)
+                If priceManagerCurrentPage < priceManagerTotalPages Then
+                    priceManagerCurrentPage += 1
+                    RenderPriceManagerProducts(resetScroll:=True)
+                End If
+            End Sub
+
         productsCard.Controls.Add(priceManagerProductList)
+        productsCard.Controls.Add(priceManagerFooter)
         productsCard.Controls.Add(productHeader)
         page.Controls.Add(filterCard, 0, 0)
         page.Controls.Add(productsCard, 0, 1)
         priceManagerView.Controls.Add(page)
 
-        AddHandler priceManagerSearchBox.TextChanged, Sub(sender, e) RenderPriceManagerProducts()
+        priceManagerSearchDebounceTimer = New System.Windows.Forms.Timer With {.Interval = 220}
+        AddHandler priceManagerSearchDebounceTimer.Tick,
+            Sub(sender, e)
+                priceManagerSearchDebounceTimer.Stop()
+                priceManagerCurrentPage = 1
+                RenderPriceManagerProducts(resetScroll:=True)
+            End Sub
+
+        AddHandler priceManagerSearchBox.TextChanged,
+            Sub(sender, e)
+                If priceManagerSearchDebounceTimer IsNot Nothing Then
+                    priceManagerSearchDebounceTimer.Stop()
+                    priceManagerSearchDebounceTimer.Start()
+                Else
+                    priceManagerCurrentPage = 1
+                    RenderPriceManagerProducts(resetScroll:=True)
+                End If
+            End Sub
         AddHandler priceManagerCategoryFilter.SelectedIndexChanged,
             Sub(sender, e)
-                If Not priceManagerUpdatingCategoryFilter Then RenderPriceManagerProducts()
+                If Not priceManagerUpdatingCategoryFilter Then
+                    priceManagerSearchDebounceTimer?.Stop()
+                    priceManagerCurrentPage = 1
+                    RenderPriceManagerProducts(resetScroll:=True)
+                End If
             End Sub
         AddHandler priceManagerCategoryFilter.DrawItem, AddressOf PriceManagerCategoryFilter_DrawItem
         AddHandler priceManagerProductList.ClientSizeChanged, AddressOf PriceManagerProductList_Resize
@@ -3911,14 +4126,16 @@ Public Class Admin
         Dim filterButton = TryCast(sender, Button)
         If filterButton Is Nothing Then Return
 
+        priceManagerSearchDebounceTimer?.Stop()
         priceManagerSelectedParentCategory = Convert.ToString(filterButton.Tag)
         For Each entry In priceManagerParentFilterButtons
             Dim isSelected = String.Equals(entry.Key, priceManagerSelectedParentCategory, StringComparison.OrdinalIgnoreCase)
             SetSmoothFilterButtonActive(entry.Value, isSelected)
         Next
 
+        priceManagerCurrentPage = 1
         PopulatePriceManagerCategoryFilter()
-        RenderPriceManagerProducts()
+        RenderPriceManagerProducts(resetScroll:=True)
     End Sub
 
     Private Sub PopulatePriceManagerCategoryFilter()
@@ -3997,34 +4214,82 @@ Public Class Admin
                               TextFormatFlags.Left Or TextFormatFlags.VerticalCenter)
     End Sub
 
-    Private Sub RenderPriceManagerProducts()
+    Private Sub RenderPriceManagerProducts(Optional resetScroll As Boolean = False)
         If priceManagerProductList Is Nothing OrElse priceManagerProducts Is Nothing Then Return
-        priceManagerProductList.SuspendLayout()
-        For Each existing As Control In priceManagerProductList.Controls.Cast(Of Control)().ToArray()
-            existing.Dispose()
-        Next
-        priceManagerProductList.Controls.Clear()
+
         Dim search = If(priceManagerSearchBox Is Nothing, String.Empty, priceManagerSearchBox.Text.Trim())
         Dim selectedCategory = If(priceManagerCategoryFilter Is Nothing, "All Categories", Convert.ToString(priceManagerCategoryFilter.SelectedItem))
-        Dim visibleCount = 0
+        Dim filterByParent = priceManagerSelectedParentCategory <> "All" AndAlso priceManagerProducts.Columns.Contains("Parent Category")
+        Dim filterByCategory = Not String.Equals(selectedCategory, "All Categories", StringComparison.OrdinalIgnoreCase)
+        Dim hasSearch = search.Length > 0
 
+        Dim matchedProducts As New List(Of DataRow)()
         For Each product As DataRow In priceManagerProducts.Rows
-            Dim category = Convert.ToString(product("Category"))
-            If priceManagerSelectedParentCategory <> "All" AndAlso priceManagerProducts.Columns.Contains("Parent Category") AndAlso
-               Not String.Equals(Convert.ToString(product("Parent Category")), priceManagerSelectedParentCategory, StringComparison.OrdinalIgnoreCase) Then Continue For
-            If Not String.Equals(selectedCategory, "All Categories", StringComparison.OrdinalIgnoreCase) AndAlso Not String.Equals(category, selectedCategory, StringComparison.OrdinalIgnoreCase) Then Continue For
+            If filterByParent AndAlso
+               Not String.Equals(Convert.ToString(product("Parent Category")), priceManagerSelectedParentCategory, StringComparison.OrdinalIgnoreCase) Then
+                Continue For
+            End If
 
-            Dim searchable = String.Join(" ", {Convert.ToString(product("ID")), category, Convert.ToString(product("Brand Name")), Convert.ToString(product("Generic Name"))})
-            If search.Length > 0 AndAlso searchable.IndexOf(search, StringComparison.OrdinalIgnoreCase) < 0 Then Continue For
-            priceManagerProductList.Controls.Add(CreatePriceProductCard(product))
-            visibleCount += 1
+            Dim category = Convert.ToString(product("Category"))
+            If filterByCategory AndAlso Not String.Equals(category, selectedCategory, StringComparison.OrdinalIgnoreCase) Then
+                Continue For
+            End If
+
+            If hasSearch Then
+                Dim matchesSearch =
+                    Convert.ToString(product("ID")).IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 OrElse
+                    category.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 OrElse
+                    Convert.ToString(product("Brand Name")).IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 OrElse
+                    Convert.ToString(product("Generic Name")).IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0
+                If Not matchesSearch Then Continue For
+            End If
+
+            matchedProducts.Add(product)
         Next
 
-        If visibleCount = 0 Then
-            priceManagerProductList.Controls.Add(New Label With {.Text = "No products match your search.", .AutoSize = True, .ForeColor = Color.Gray, .Margin = New Padding(8, 20, 8, 8)})
+        Dim totalMatching = matchedProducts.Count
+        priceManagerTotalPages = Math.Max(1, CInt(Math.Ceiling(totalMatching / CDbl(PriceManagerPageSize))))
+        If priceManagerCurrentPage < 1 Then priceManagerCurrentPage = 1
+        If priceManagerCurrentPage > priceManagerTotalPages Then priceManagerCurrentPage = priceManagerTotalPages
+
+        Dim startIndex = (priceManagerCurrentPage - 1) * PriceManagerPageSize
+        Dim endIndex = Math.Min(totalMatching, startIndex + PriceManagerPageSize)
+
+        priceManagerProductList.SuspendLayout()
+        Try
+            For Each existing As Control In priceManagerProductList.Controls.Cast(Of Control)().ToArray()
+                existing.Dispose()
+            Next
+            priceManagerProductList.Controls.Clear()
+
+            If totalMatching = 0 Then
+                priceManagerProductList.Controls.Add(New Label With {.Text = "No products match your search.", .AutoSize = True, .ForeColor = Color.Gray, .Margin = New Padding(8, 20, 8, 8)})
+            Else
+                For i As Integer = startIndex To endIndex - 1
+                    priceManagerProductList.Controls.Add(CreatePriceProductCard(matchedProducts(i)))
+                Next
+            End If
+        Finally
+            priceManagerProductList.ResumeLayout(True)
+        End Try
+
+        If resetScroll Then
+            priceManagerProductList.AutoScrollPosition = New Point(0, 0)
         End If
-        If priceManagerCountLabel IsNot Nothing Then priceManagerCountLabel.Text = "Showing " & visibleCount.ToString() & " of " & priceManagerProducts.Rows.Count.ToString() & " products"
-        priceManagerProductList.ResumeLayout()
+
+        If priceManagerCountLabel IsNot Nothing Then
+            priceManagerCountLabel.Text = "(" & totalMatching.ToString("N0") & " of " & priceManagerProducts.Rows.Count.ToString("N0") & " products)"
+        End If
+        If priceManagerPageShowingLabel IsNot Nothing Then
+            priceManagerPageShowingLabel.Text = If(totalMatching = 0,
+                "No matching products",
+                "Showing " & (startIndex + 1).ToString("N0") & "–" & endIndex.ToString("N0") & " of " & totalMatching.ToString("N0") & " matching (" & priceManagerProducts.Rows.Count.ToString("N0") & " total)")
+        End If
+        If priceManagerPageInfoLabel IsNot Nothing Then
+            priceManagerPageInfoLabel.Text = "Page " & priceManagerCurrentPage.ToString("N0") & " of " & priceManagerTotalPages.ToString("N0")
+        End If
+        If priceManagerPrevPageButton IsNot Nothing Then priceManagerPrevPageButton.Enabled = (priceManagerCurrentPage > 1)
+        If priceManagerNextPageButton IsNot Nothing Then priceManagerNextPageButton.Enabled = (priceManagerCurrentPage < priceManagerTotalPages)
     End Sub
 
     Private Sub PriceManagerProductList_Resize(sender As Object, e As EventArgs)
@@ -5214,6 +5479,7 @@ Public Class Admin
         grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(225, 245, 230)
         grid.DefaultCellStyle.SelectionForeColor = Color.Black
         grid.RowTemplate.Height = 40
+        EnableDoubleBuffering(grid)
         Return grid
     End Function
 
@@ -6020,6 +6286,16 @@ Public Class Admin
             liveSyncTimer.Stop()
             liveSyncTimer.Dispose()
             liveSyncTimer = Nothing
+        End If
+        If inventorySearchDebounceTimer IsNot Nothing Then
+            inventorySearchDebounceTimer.Stop()
+            inventorySearchDebounceTimer.Dispose()
+            inventorySearchDebounceTimer = Nothing
+        End If
+        If priceManagerSearchDebounceTimer IsNot Nothing Then
+            priceManagerSearchDebounceTimer.Stop()
+            priceManagerSearchDebounceTimer.Dispose()
+            priceManagerSearchDebounceTimer = Nothing
         End If
     End Sub
 

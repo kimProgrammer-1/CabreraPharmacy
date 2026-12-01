@@ -474,8 +474,8 @@ Public Class SalesRepository
                               "MIN(CASE WHEN b.quantity_remaining > 0 THEN b.expiry_date END) AS 'Earliest Expiry', " &
                               "s.company_name AS 'Supplier', " &
                               "CASE " &
-                              "  WHEN EXISTS (SELECT 1 FROM inventory_batch eb WHERE eb.product_ID = p.product_ID AND eb.quantity_remaining > 0 AND eb.expiry_date <= CURDATE()) THEN 'Expired' " &
-                              "  WHEN EXISTS (SELECT 1 FROM inventory_batch nb WHERE nb.product_ID = p.product_ID AND nb.quantity_remaining > 0 AND nb.expiry_date > CURDATE() AND nb.expiry_date <= DATE_ADD(CURDATE(), INTERVAL @nearDays DAY)) THEN 'Near Expiry' " &
+                              "  WHEN MAX(CASE WHEN b.quantity_remaining > 0 AND b.expiry_date <= CURDATE() THEN 1 ELSE 0 END) = 1 THEN 'Expired' " &
+                              "  WHEN MAX(CASE WHEN b.quantity_remaining > 0 AND b.expiry_date > CURDATE() AND b.expiry_date <= DATE_ADD(CURDATE(), INTERVAL @nearDays DAY) THEN 1 ELSE 0 END) = 1 THEN 'Near Expiry' " &
                               "  WHEN p.stock_quantity <= p.reorder_point THEN 'Low Stock' " &
                               "  ELSE 'In Stock' " &
                               "END AS 'Status' " &

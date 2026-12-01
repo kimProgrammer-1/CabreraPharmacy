@@ -3888,29 +3888,12 @@ Public Class SuperAdmin
 
         Try
             Dim nearDays = ExpiryMonitorSettings.LoadNearExpiryDays()
-            Dim products = New ProductManager().GetProducts(includeInactive:=True)
-            If products Is Nothing Then products = New DataTable()
+            Dim metrics = New ProductManager().GetDashboardInventoryMetrics(nearDays)
+            Dim lowStockCount As Integer = metrics.LowStockCount
+            Dim expiredCount As Integer = metrics.ExpiredCount
+            Dim nearExpiryCount As Integer = metrics.NearExpiryCount
 
-            Dim lowStockCount As Integer = 0
-            Dim expiredCount As Integer = 0
-            Dim nearExpiryCount As Integer = 0
-
-            For Each row As DataRow In products.Rows
-                Dim stock = If(row.IsNull("Stock Quantity"), 0, Convert.ToInt32(row("Stock Quantity")))
-                Dim reorderPoint = If(row.IsNull("Reorder Point"), 0, Convert.ToInt32(row("Reorder Point")))
-                If stock <= reorderPoint Then lowStockCount += 1
-
-                If Not row.IsNull("Expiry Date") Then
-                    Dim expiry = Convert.ToDateTime(row("Expiry Date")).Date
-                    If expiry <= Date.Today Then
-                        expiredCount += 1
-                    ElseIf expiry <= Date.Today.AddDays(nearDays) Then
-                        nearExpiryCount += 1
-                    End If
-                End If
-            Next
-
-            TextBox15.Text = products.Rows.Count.ToString()
+            TextBox15.Text = metrics.TotalProducts.ToString()
             allCategories.Text = "All Categories"
             TextBox9.Text = lowStockCount.ToString()
             needOrdering.Text = "Need reordering"
@@ -3941,6 +3924,7 @@ Public Class SuperAdmin
             quickOverviewExpiryValue.Text = nearExpiryCount.ToString(CultureInfo.CurrentCulture) & " products"
             quickOverviewTransactionsValue.Text = dashboardTodayTransactions.ToString(CultureInfo.CurrentCulture)
         Catch ex As Exception
+            If LiveSyncService.SuppressErrorDialogs Then Throw
             ThemedMessageBox.Show("Could not load inventory totals. " & ex.Message, "Inventory dashboard", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
 
